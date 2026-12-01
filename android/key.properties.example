@@ -1,0 +1,7 @@
+# Release signing — copy to android/key.properties (gitignored).
+# Without this file, release builds fall back to the debug keystore.
+
+storePassword=your-store-password
+keyPassword=your-key-password
+keyAlias=upload
+storeFile=../path/to/your-upload-keystore.jks

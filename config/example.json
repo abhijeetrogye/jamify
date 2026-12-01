@@ -1,0 +1,9 @@
+{
+  "SUPABASE_URL": "https://your-project-ref.supabase.co",
+  "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx",
+  "GOOGLE_WEB_CLIENT_ID": "1234567890-xxxxxxxx.apps.googleusercontent.com",
+  "FIREBASE_API_KEY": "AIzaSyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "FIREBASE_APP_ID": "1:1234567890:android:abcdef0123456789",
+  "FIREBASE_PROJECT_ID": "your-firebase-project-id",
+  "FIREBASE_SENDER_ID": "1234567890"
+}

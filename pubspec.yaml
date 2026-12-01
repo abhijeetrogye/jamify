@@ -1,0 +1,53 @@
+name: jamify
+description: "Jamify: real-time group chat with synchronized YouTube music."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.4
+  supabase_flutter: ^2.18.3
+  drift: ^2.35.4
+  connectivity_plus: ^7.3.2
+  http: ^1.6.0
+  youtube_player_iframe: ^6.0.4
+  flutter_local_notifications: ^23.0.4
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  package_info_plus: ^10.2.2
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  uuid: ^4.6.0
+  shared_preferences: ^2.5.6
+  image_picker: ^1.2.4
+  flutter_image_compress: ^2.5.1
+  file_picker: ^13.4.1
+  record: ^7.2.0
+  just_audio: ^0.10.6
+  google_sign_in: ^7.2.0
+  material_ui: ^1.11.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: ^2.35.3
+  build_runner: ^2.17.1
+
+flutter:
+  uses-material-design: true
+
+  # Jamify monogram for in-app use (the launcher icon is built into android/app/src/main/res).
+  assets:
+    - assets/brand/
+
+  # Open Sans (Apache 2.0 / OFL, see assets/fonts/OpenSans-OFL.txt) for all UI text.
+  fonts:
+    - family: OpenSans
+      fonts:
+        - asset: assets/fonts/OpenSans-Variable.ttf

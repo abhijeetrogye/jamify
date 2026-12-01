@@ -1,0 +1,5 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets other apps open files from Jamify's media folder (chat photos, documents, voice notes). -->
+<paths>
+    <files-path name="media" path="." />
+</paths>
