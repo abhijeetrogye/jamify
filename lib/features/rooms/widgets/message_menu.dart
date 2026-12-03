@@ -1,43 +1,54 @@
 import 'dart:ui' as ui;
 
+import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/services.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../app/widgets/app_sheet.dart';
 import '../../player/player_overlay.dart';
 import 'chat_widgets.dart';
 
 /// Quick reactions in the long-press menu (features F-202).
 const kQuickReactions = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 
-/// More reactions behind the "+" button.
-const kMoreReactions = [
-  '🔥',
-  '🎉',
-  '😍',
-  '🥹',
-  '😎',
-  '🤯',
-  '🙌',
-  '👏',
-  '💯',
-  '🎶',
-  '🎧',
-  '🕺',
-  '💃',
-  '😭',
-  '😅',
-  '🤔',
-  '😴',
-  '🤝',
-  '✨',
-  '💜',
-  '💙',
-  '👀',
-  '😡',
-  '👎',
-];
+/// Opens the full emoji set (emoji_picker_flutter) and returns the chosen glyph.
+Future<String?> showReactionPicker(BuildContext context) {
+  final tokens = context.tokens;
+  final accent = tokens.accent;
+  final surface = tokens.surfaceHigh;
+  return showAppSheet<String>(
+    context: context,
+    tall: true,
+    builder: (sheet) => EmojiPicker(
+      onEmojiSelected: (_, emoji) => Navigator.of(sheet).pop(emoji.emoji),
+      config: Config(
+        height: sheetMaxHeight(sheet) - 28,
+        checkPlatformCompatibility: true,
+        emojiViewConfig: EmojiViewConfig(
+          columns: 8,
+          emojiSizeMax: 28,
+          backgroundColor: surface,
+        ),
+        categoryViewConfig: CategoryViewConfig(
+          backgroundColor: surface,
+          indicatorColor: accent,
+          iconColor: tokens.textSecondary,
+          iconColorSelected: accent,
+          backspaceColor: accent,
+        ),
+        bottomActionBarConfig: BottomActionBarConfig(
+          backgroundColor: surface,
+          buttonColor: accent,
+          buttonIconColor: tokens.bubbleOwnText,
+          showBackspaceButton: false,
+        ),
+        searchViewConfig: SearchViewConfig(backgroundColor: surface),
+      ),
+    ),
+  );
+}
 
 /// One row in the action list.
 class MenuAction {
@@ -74,8 +85,6 @@ class MessageMenu extends StatefulWidget {
 }
 
 class _MessageMenuState extends State<MessageMenu> {
-  bool _more = false;
-
   void _pick(String emoji) {
     HapticFeedback.selectionClick();
     Navigator.of(context).pop('react:$emoji');
@@ -140,11 +149,10 @@ class _MessageMenuState extends State<MessageMenu> {
                       if (widget.canReact) ...[
                         _ReactionBar(
                           selected: widget.myReaction,
-                          expanded: _more,
                           onPick: _pick,
                           onMore: () {
                             HapticFeedback.selectionClick();
-                            setState(() => _more = !_more);
+                            Navigator.of(context).pop('pick_emoji');
                           },
                         ),
                         const SizedBox(height: 10),
@@ -225,13 +233,11 @@ class _MessageMenuState extends State<MessageMenu> {
 class _ReactionBar extends StatelessWidget {
   const _ReactionBar({
     required this.selected,
-    required this.expanded,
     required this.onPick,
     required this.onMore,
   });
 
   final String? selected;
-  final bool expanded;
   final ValueChanged<String> onPick;
   final VoidCallback onMore;
 
@@ -262,52 +268,29 @@ class _ReactionBar extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 360),
       child: Material(
         color: tokens.surfaceHigh,
-        borderRadius: BorderRadius.circular(expanded ? 24 : 30),
+        borderRadius: BorderRadius.circular(30),
         elevation: 10,
         shadowColor: Colors.black54,
-        child: AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final e in kQuickReactions) emoji(e),
-                    GestureDetector(
-                      onTap: onMore,
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        margin: const EdgeInsets.only(left: 2),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white.withValues(alpha: 0.08),
-                        ),
-                        child: Icon(
-                          expanded
-                              ? Icons.keyboard_arrow_up_rounded
-                              : Icons.add_rounded,
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (expanded)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, bottom: 4),
-                    child: Wrap(
-                      children: [
-                        for (final e in kMoreReactions) emoji(e, size: 24),
-                      ],
-                    ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final e in kQuickReactions) emoji(e),
+              GestureDetector(
+                onTap: onMore,
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  margin: const EdgeInsets.only(left: 2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.08),
                   ),
-              ],
-            ),
+                  child: Icon(Icons.add_rounded, color: tokens.textSecondary),
+                ),
+              ),
+            ],
           ),
         ),
       ),

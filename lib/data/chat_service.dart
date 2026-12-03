@@ -207,6 +207,10 @@ class ChatService {
     // Deleted for everyone on this phone already: a late copy must not bring it back.
     if (existing?.deletedMs != null) return;
     final viewOnce = row['view_once'] == true;
+    final editedRaw = row['edited_at'] as String?;
+    final editedMs = editedRaw == null
+        ? existing?.editedMs
+        : DateTime.parse(editedRaw).millisecondsSinceEpoch;
 
     await db
         .into(db.localMessages)
@@ -241,9 +245,11 @@ class ChatService {
                   ? null
                   : DateTime.parse(expiresRaw).millisecondsSinceEpoch,
             ),
-            // Others' messages are acknowledged (delivered) and read when shown. Ours already have receipts.
-            ackPending: Value(existing?.ackPending == true || !mine),
-            readPending: Value(existing?.readPending == true || !mine),
+            // First copy of someone else's message still needs a delivery and read mark.
+            // Later updates (edits, expiry) must not mark it unread again.
+            ackPending: Value(existing?.ackPending ?? !mine),
+            readPending: Value(existing?.readPending ?? !mine),
+            editedMs: Value(editedMs),
           ),
         );
     if (viewOnce && mine) await _deleteFile(existing?.localPath);
@@ -641,19 +647,65 @@ class ChatService {
     }
   }
 
-  /// Delivery/read for messages I sent: true when every other member has that stamp.
-  /// Used for single / double / blue ticks (WhatsApp-style).
-  Future<Map<String, ({bool delivered, bool read})>> receiptStatusFor(
-    List<String> messageIds,
+  /// How long the sender can change a text message. Matches `edit_message`.
+  static const editWindow = Duration(minutes: 15);
+
+  /// Replaces the text of a message I sent. Returns false when the server refuses.
+  Future<bool> editMessage(
+    String roomId,
+    LocalMessage message,
+    String raw,
   ) async {
+    final text = normalizeEmoji(raw.replaceAll('\r\n', '\n').trim());
+    if (text.isEmpty || text.length > _messageMaxChars) return false;
+    if (message.userId != myId || message.type != 'text') return false;
+    if (message.deletedMs != null || message.status != 'sent') return false;
+    final previousBody = message.body;
+    final previousEdited = message.editedMs;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await (db.update(db.localMessages)..where((m) => m.id.equals(message.id)))
+        .write(LocalMessagesCompanion(body: Value(text), editedMs: Value(now)));
+    try {
+      final row = await client.rpc(
+        'edit_message',
+        params: {'p_room': roomId, 'p_message': message.id, 'p_text': text},
+      );
+      if (row is Map) await applyRemote(Map<String, dynamic>.from(row));
+      return true;
+    } catch (error) {
+      AppLog.warn(_tag, 'edit failed', error: error);
+      await (db.update(
+        db.localMessages,
+      )..where((m) => m.id.equals(message.id))).write(
+        LocalMessagesCompanion(
+          body: Value(previousBody),
+          editedMs: Value(previousEdited),
+        ),
+      );
+      return false;
+    }
+  }
+
+  /// Delivery/read for messages I sent.
+  ///
+  /// Only other people who are still in the room count. The sender's own receipt is
+  /// always stamped, so counting it painted a blue double tick that fell back to a
+  /// single tick once the other receipts loaded. Null means the request failed and
+  /// the previous ticks should stay.
+  Future<Map<String, ({bool delivered, bool read})>?> receiptStatusFor(
+    List<String> messageIds, {
+    required Set<String> otherMemberIds,
+  }) async {
     if (messageIds.isEmpty) return const {};
     try {
       final rows = await client
           .from('message_receipts')
-          .select('message_id, delivered_at, read_at')
+          .select('message_id, user_id, delivered_at, read_at')
           .inFilter('message_id', messageIds);
       final byMessage = <String, List<({bool delivered, bool read})>>{};
       for (final row in rows) {
+        final userId = row['user_id'] as String?;
+        if (userId == null || !otherMemberIds.contains(userId)) continue;
         final id = row['message_id'] as String;
         byMessage.putIfAbsent(id, () => []).add((
           delivered: row['delivered_at'] != null,
@@ -661,15 +713,21 @@ class ChatService {
         ));
       }
       return {
-        for (final e in byMessage.entries)
-          e.key: (
-            delivered: e.value.isNotEmpty && e.value.every((r) => r.delivered),
-            read: e.value.isNotEmpty && e.value.every((r) => r.read),
-          ),
+        for (final id in messageIds)
+          id: () {
+            final list = byMessage[id];
+            if (list == null || list.isEmpty) {
+              return (delivered: false, read: false);
+            }
+            return (
+              delivered: list.every((r) => r.delivered),
+              read: list.every((r) => r.read),
+            );
+          }(),
       };
     } catch (error) {
       AppLog.warn(_tag, 'receipt status failed', error: error);
-      return const {};
+      return null;
     }
   }
 

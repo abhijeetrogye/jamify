@@ -91,6 +91,10 @@ class PlayerHost extends ChangeNotifier {
   int _lastApplied = -1;
   int _myWritten = -1;
   String? _loadedVideo;
+  bool _advancing = false;
+
+  /// Ignores "ended" while a new video is loading, so the old surface cannot skip it.
+  DateTime? _suppressEndedUntil;
   DateTime? _cooldownUntil;
   Timer? _driftTimer;
   Timer? _offsetTimer;
@@ -362,19 +366,31 @@ class PlayerHost extends ChangeNotifier {
       _loadedVideo = null;
       return;
     }
-    if (p.endedAt(clock.serverNowMs)) {
+    if (p.isPlaying && p.endedAt(clock.serverNowMs) && !_endedBlocked) {
       await _handleEnded(p);
       return;
     }
-    if (p.videoId != _loadedVideo) {
+    final state = await controller.playerState;
+    final restart =
+        state == PlayerState.ended && p.isPlaying && p.positionMs < 1500;
+    if (p.videoId != _loadedVideo || restart) {
       await _load(p);
       return;
     }
     await _syncTo(p);
   }
 
+  bool get _endedBlocked =>
+      _suppressEndedUntil != null &&
+      DateTime.now().isBefore(_suppressEndedUntil!);
+
+  void _blockEndedBriefly() {
+    _suppressEndedUntil = DateTime.now().add(const Duration(seconds: 8));
+  }
+
   Future<void> _load(PlaybackState p) async {
     _loadedVideo = p.videoId;
+    _blockEndedBriefly();
     unavailableForMe = false;
     final ready = _nextLoaded();
     if (p.isPlaying) {
@@ -392,6 +408,12 @@ class PlayerHost extends ChangeNotifier {
 
   /// Seek and play or pause to the target. Cooldown prevents seek loops (logic 7.5).
   Future<void> _syncTo(PlaybackState p) async {
+    final state = await controller.playerState;
+    // Playing an ended video restarts it from the beginning. Advance the queue instead.
+    if (state == PlayerState.ended && p.isPlaying && !_endedBlocked) {
+      await _handleEnded(p);
+      return;
+    }
     final target = p.targetMs(clock.serverNowMs);
     final playerMs = await _currentMs();
     final cooling =
@@ -460,6 +482,10 @@ class PlayerHost extends ChangeNotifier {
       return;
     }
     if (voiceHeld) return;
+    if (p.endedAt(clock.serverNowMs)) {
+      _safely(() => _handleEnded(p));
+      return;
+    }
     _safely(() => _syncTo(p));
   }
 
@@ -474,14 +500,47 @@ class PlayerHost extends ChangeNotifier {
 
   Future<void> _handleEnded(PlaybackState p) async {
     final roomId = listeningRoomId;
-    if (roomId == null) return;
+    if (roomId == null || _advancing || _endedBlocked) return;
+    _advancing = true;
     try {
-      // Compare-and-set on the queue item: five devices cause one advance (MUS-21).
-      final next = await music.advanceQueue(roomId, p.queueItemId);
+      PlaybackState next;
+      try {
+        // Compare-and-set on the queue item: five devices cause one advance (MUS-21).
+        next = await music.advanceQueue(roomId, p.queueItemId);
+      } catch (error) {
+        AppLog.warn(_tag, 'advance failed', error: error);
+        await _playUpcomingFallback();
+        return;
+      }
+      final stuckOnSameSong =
+          next.videoId == p.videoId &&
+          next.isPlaying &&
+          next.queueItemId == p.queueItemId;
+      if (stuckOnSameSong && upNext.isNotEmpty) {
+        await _playUpcomingFallback();
+        return;
+      }
+      _blockEndedBriefly();
       _adopt(next, expected: p.version);
-    } catch (error) {
-      AppLog.warn(_tag, 'advance failed', error: error);
+    } finally {
+      _advancing = false;
     }
+  }
+
+  /// Starts the first queued song when the server left the ended song in place.
+  Future<void> _playUpcomingFallback() async {
+    final upcoming = upNext;
+    if (upcoming.isEmpty) {
+      try {
+        await controller.pauseVideo();
+      } catch (error) {
+        AppLog.warn(_tag, 'pause at end skipped', error: error);
+      }
+      return;
+    }
+    final item = upcoming.first;
+    _blockEndedBriefly();
+    await playSong(videoId: item.videoId, queueItemId: item.id);
   }
 
   // ---------------------------------------------------------------------------
@@ -688,9 +747,32 @@ class PlayerHost extends ChangeNotifier {
       unavailableForMe = true;
       notifyListeners();
     }
+    final metaMs = value.metaData.duration.inMilliseconds;
+    final current = playback;
+    if (metaMs > 0 &&
+        current != null &&
+        current.durationMs == null &&
+        current.videoId != null) {
+      playback = current.copyWith(durationMs: metaMs);
+      notifyListeners();
+    }
     final state = value.playerState;
+    if (state == PlayerState.ended) {
+      _resumeTimer?.cancel();
+      final p = playback;
+      if (p != null &&
+          p.isPlaying &&
+          following &&
+          !voiceHeld &&
+          listeningRoomId != null) {
+        _safely(() => _handleEnded(p));
+      }
+      _lastPlayerState = state;
+      return;
+    }
     // Android recreates the video surface when a sheet or route covers it, and the WebView
     // pauses. Resume at once instead of waiting for the next drift check.
+    // A pause at the end of the song is the track finishing, not a covered surface.
     if (_lastPlayerState == PlayerState.playing &&
         state == PlayerState.paused) {
       _resumeTimer?.cancel();
@@ -704,6 +786,10 @@ class PlayerHost extends ChangeNotifier {
           return;
         }
         if (listeningRoomId == null) return;
+        if (p.endedAt(clock.serverNowMs)) {
+          _safely(() => _handleEnded(p));
+          return;
+        }
         _safely(() => _syncTo(p));
       });
     }

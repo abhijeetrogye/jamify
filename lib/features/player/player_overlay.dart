@@ -270,7 +270,7 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
                     child: _miniControls(context),
                   ),
 
-                if (expanded && _menuOpen) ..._menu(context, topInset),
+                if (expanded && _menuOpen) ..._menu(context, topInset, artH),
               ],
             ),
           ),
@@ -768,7 +768,7 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
     );
   }
 
-  List<Widget> _menu(BuildContext context, double topInset) {
+  List<Widget> _menu(BuildContext context, double topInset, double artH) {
     Widget item(
       IconData icon,
       String label,
@@ -806,9 +806,11 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
           child: const ColoredBox(color: Color(0x66000000)),
         ),
       ),
+      // Below the artwork. The YouTube view is a platform surface and paints over any
+      // Flutter menu that overlaps it, which is why this must not sit on the video.
       Positioned(
-        top: topInset + 48,
-        right: 12,
+        top: topInset + _headerH + 20 + artH + 12,
+        right: 16,
         width: 270,
         child: Material(
           color: AppColors.nightHigh,

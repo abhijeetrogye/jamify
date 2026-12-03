@@ -141,6 +141,7 @@ class MessageBubble extends ConsumerWidget {
       failed: failed,
       delivered: delivered,
       read: read,
+      edited: !deleted && message.editedMs != null,
       color: metaColor,
       readColor: tokens.accent,
       errorColor: theme.colorScheme.error,
@@ -589,6 +590,7 @@ class _Meta extends StatelessWidget {
     required this.failed,
     required this.delivered,
     required this.read,
+    this.edited = false,
     required this.color,
     required this.readColor,
     required this.errorColor,
@@ -600,6 +602,7 @@ class _Meta extends StatelessWidget {
   final bool failed;
   final bool delivered;
   final bool read;
+  final bool edited;
   final Color color;
   final Color readColor;
   final Color errorColor;
@@ -651,6 +654,13 @@ class _Meta extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (edited) ...[
+          Text(
+            'Edited',
+            style: TextStyle(color: color, fontSize: 11, height: 1.2),
+          ),
+          const SizedBox(width: 4),
+        ],
         Text(
           time,
           style: TextStyle(
@@ -1032,6 +1042,7 @@ class _MetaWhite extends StatelessWidget {
       failed: m.failed,
       delivered: m.delivered,
       read: m.read,
+      edited: m.edited,
       color: Colors.white.withValues(alpha: 0.9),
       readColor: AppColors.navyMist,
       errorColor: m.errorColor,

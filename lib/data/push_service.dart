@@ -249,24 +249,43 @@ class PushService {
   }
 
   /// Foreground messages get the same per-room notification slot as background ones
-  /// (ux.md 13: one notification per room, updated in place).
+  /// (one conversation, updated in place, with the sender's name).
   Future<void> _showForeground(RemoteMessage message) async {
     final notification = message.notification;
     if (notification == null) return;
     final roomId = message.data['room_id'] as String?;
     final path = _socialPath(message.data);
     final slot = roomId ?? path ?? message.messageId;
+    final sender = message.data['sender_name'] as String?;
+    final roomLabel = message.data['room_label'] as String?;
+    final body = notification.body ?? '';
     await _local.show(
       id: slot?.hashCode ?? message.hashCode,
       title: notification.title,
-      body: notification.body,
+      body: body,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           'Messages',
-          importance: Importance.high,
-          priority: Priority.high,
+          channelDescription: 'New messages in your rooms',
+          importance: Importance.max,
+          priority: Priority.max,
           tag: slot,
+          category: AndroidNotificationCategory.message,
+          styleInformation: sender == null
+              ? null
+              : MessagingStyleInformation(
+                  Person(name: sender, key: sender),
+                  conversationTitle: roomLabel,
+                  groupConversation: roomLabel != null,
+                  messages: [
+                    Message(
+                      body,
+                      DateTime.now(),
+                      Person(name: sender, key: sender),
+                    ),
+                  ],
+                ),
         ),
       ),
       payload: roomId ?? path,

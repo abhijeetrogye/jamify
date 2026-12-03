@@ -55,6 +55,9 @@ class LocalMessages extends Table {
   /// Deleted for everyone (schema 4). The text and file are gone; a tombstone shows instead.
   IntColumn get deletedMs => integer().nullable()();
 
+  /// Last successful edit, epoch milliseconds (schema 5). Null until the sender edits.
+  IntColumn get editedMs => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -93,7 +96,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -121,6 +124,9 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(localMessages, localMessages.viewOnce);
         await m.addColumn(localMessages, localMessages.openedMs);
         await m.addColumn(localMessages, localMessages.deletedMs);
+      }
+      if (from < 5) {
+        await m.addColumn(localMessages, localMessages.editedMs);
       }
     },
   );

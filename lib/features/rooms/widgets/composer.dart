@@ -27,6 +27,8 @@ class Composer extends StatefulWidget {
     this.replyTo,
     this.replyName,
     this.onCancelReply,
+    this.editing,
+    this.onCancelEdit,
   });
 
   final TextEditingController controller;
@@ -41,6 +43,8 @@ class Composer extends StatefulWidget {
   final LocalMessage? replyTo;
   final String? replyName;
   final VoidCallback? onCancelReply;
+  final LocalMessage? editing;
+  final VoidCallback? onCancelEdit;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -171,10 +175,19 @@ class _ComposerState extends State<Composer> {
                       duration: const Duration(milliseconds: 180),
                       curve: Curves.easeOutCubic,
                       alignment: Alignment.bottomCenter,
-                      child: widget.replyTo != null && !recording
+                      child: widget.editing != null && !recording
+                          ? _ReplyStrip(
+                              message: widget.editing!,
+                              name: 'Edit message',
+                              icon: Icons.edit_outlined,
+                              onClose: widget.onCancelEdit,
+                            )
+                          : widget.replyTo != null && !recording
                           ? _ReplyStrip(
                               message: widget.replyTo!,
-                              name: widget.replyName ?? 'Member',
+                              name:
+                                  'Replying to ${widget.replyName ?? 'Member'}',
+                              icon: Icons.reply_rounded,
                               onClose: widget.onCancelReply,
                             )
                           : const SizedBox(width: double.infinity),
@@ -400,10 +413,16 @@ class _ComposerState extends State<Composer> {
 
 /// Quote of the message being answered, inside the composer card.
 class _ReplyStrip extends StatelessWidget {
-  const _ReplyStrip({required this.message, required this.name, this.onClose});
+  const _ReplyStrip({
+    required this.message,
+    required this.name,
+    required this.icon,
+    this.onClose,
+  });
 
   final LocalMessage message;
   final String name;
+  final IconData icon;
   final VoidCallback? onClose;
 
   @override
@@ -423,7 +442,7 @@ class _ReplyStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          Icon(Icons.reply_rounded, size: 18, color: tokens.accent),
+          Icon(icon, size: 18, color: tokens.accent),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -431,7 +450,7 @@ class _ReplyStrip extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Replying to $name',
+                  name,
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: tokens.accent,
                   ),

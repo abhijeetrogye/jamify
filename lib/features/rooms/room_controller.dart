@@ -153,6 +153,7 @@ class RoomController extends ChangeNotifier {
   RealtimeChannel? _receiptChannel;
   Timer? _expiry;
   Timer? _receiptDebounce;
+  Timer? _catchUpTimer;
   bool _disposed = false;
 
   Future<void> open() async {
@@ -190,6 +191,18 @@ class RoomController extends ChangeNotifier {
     await chat.catchUpReactions(roomId);
     _listenReceipts();
     await refreshReceipts();
+    _catchUpTimer?.cancel();
+    // Realtime can miss a burst. A short poll keeps new messages and ticks current.
+    _catchUpTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+      if (_disposed) return;
+      try {
+        final added = await chat.catchUp(roomId);
+        await chat.flushReads(roomId);
+        if (added > 0) await refreshReceipts();
+      } catch (error) {
+        AppLog.warn(_tag, 'catch-up failed', error: error);
+      }
+    });
   }
 
   Future<void> close() async {
@@ -203,6 +216,7 @@ class RoomController extends ChangeNotifier {
     await _typingSub?.cancel();
     _expiry?.cancel();
     _receiptDebounce?.cancel();
+    _catchUpTimer?.cancel();
     final receiptChannel = _receiptChannel;
     _receiptChannel = null;
     if (receiptChannel != null) await client.removeChannel(receiptChannel);
@@ -236,8 +250,9 @@ class RoomController extends ChangeNotifier {
         .where((m) => m.userId == me && m.status == 'sent' && m.kind == 'user')
         .map((m) => m.id)
         .toList();
-    final next = await chat.receiptStatusFor(mine);
-    if (_disposed) return;
+    final others = members.map((m) => m.userId).where((id) => id != me).toSet();
+    final next = await chat.receiptStatusFor(mine, otherMemberIds: others);
+    if (next == null || _disposed) return;
     receipts = next;
     _notify();
   }
@@ -382,6 +397,7 @@ class RoomController extends ChangeNotifier {
           )
           .toList();
       _notify();
+      await refreshReceipts();
     } catch (error) {
       AppLog.warn(_tag, 'members failed', error: error);
     }
@@ -389,6 +405,26 @@ class RoomController extends ChangeNotifier {
 
   /// The message the next send answers (F-201). Cleared after sending.
   LocalMessage? replyTo;
+
+  /// The message the composer is rewriting. Cleared after a successful edit.
+  LocalMessage? editing;
+
+  void setEditing(LocalMessage? message) {
+    editing = message;
+    if (message != null) replyTo = null;
+    _notify();
+  }
+
+  Future<bool> edit(String text) async {
+    final message = editing;
+    if (message == null) return false;
+    final ok = await chat.editMessage(roomId, message, text);
+    if (ok) {
+      editing = null;
+      _notify();
+    }
+    return ok;
+  }
 
   void setReplyTo(LocalMessage? message) {
     replyTo = message;

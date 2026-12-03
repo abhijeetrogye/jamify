@@ -332,6 +332,17 @@ class $LocalMessagesTable extends LocalMessages
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _editedMsMeta = const VerificationMeta(
+    'editedMs',
+  );
+  @override
+  late final GeneratedColumn<int> editedMs = GeneratedColumn<int>(
+    'edited_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -363,6 +374,7 @@ class $LocalMessagesTable extends LocalMessages
     viewOnce,
     openedMs,
     deletedMs,
+    editedMs,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -578,6 +590,12 @@ class $LocalMessagesTable extends LocalMessages
         deletedMs.isAcceptableOrUnknown(data['deleted_ms']!, _deletedMsMeta),
       );
     }
+    if (data.containsKey('edited_ms')) {
+      context.handle(
+        _editedMsMeta,
+        editedMs.isAcceptableOrUnknown(data['edited_ms']!, _editedMsMeta),
+      );
+    }
     return context;
   }
 
@@ -703,6 +721,10 @@ class $LocalMessagesTable extends LocalMessages
         DriftSqlType.int,
         data['${effectivePrefix}deleted_ms'],
       ),
+      editedMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}edited_ms'],
+      ),
     );
   }
 
@@ -754,6 +776,9 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
 
   /// Deleted for everyone (schema 4). The text and file are gone; a tombstone shows instead.
   final int? deletedMs;
+
+  /// Last successful edit, epoch milliseconds (schema 5). Null until the sender edits.
+  final int? editedMs;
   const LocalMessage({
     required this.id,
     required this.roomId,
@@ -784,6 +809,7 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
     required this.viewOnce,
     this.openedMs,
     this.deletedMs,
+    this.editedMs,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -848,6 +874,9 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
     }
     if (!nullToAbsent || deletedMs != null) {
       map['deleted_ms'] = Variable<int>(deletedMs);
+    }
+    if (!nullToAbsent || editedMs != null) {
+      map['edited_ms'] = Variable<int>(editedMs);
     }
     return map;
   }
@@ -915,6 +944,9 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
       deletedMs: deletedMs == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedMs),
+      editedMs: editedMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(editedMs),
     );
   }
 
@@ -953,6 +985,7 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
       viewOnce: serializer.fromJson<bool>(json['viewOnce']),
       openedMs: serializer.fromJson<int?>(json['openedMs']),
       deletedMs: serializer.fromJson<int?>(json['deletedMs']),
+      editedMs: serializer.fromJson<int?>(json['editedMs']),
     );
   }
   @override
@@ -988,6 +1021,7 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
       'viewOnce': serializer.toJson<bool>(viewOnce),
       'openedMs': serializer.toJson<int?>(openedMs),
       'deletedMs': serializer.toJson<int?>(deletedMs),
+      'editedMs': serializer.toJson<int?>(editedMs),
     };
   }
 
@@ -1021,6 +1055,7 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
     bool? viewOnce,
     Value<int?> openedMs = const Value.absent(),
     Value<int?> deletedMs = const Value.absent(),
+    Value<int?> editedMs = const Value.absent(),
   }) => LocalMessage(
     id: id ?? this.id,
     roomId: roomId ?? this.roomId,
@@ -1059,6 +1094,7 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
     viewOnce: viewOnce ?? this.viewOnce,
     openedMs: openedMs.present ? openedMs.value : this.openedMs,
     deletedMs: deletedMs.present ? deletedMs.value : this.deletedMs,
+    editedMs: editedMs.present ? editedMs.value : this.editedMs,
   );
   LocalMessage copyWithCompanion(LocalMessagesCompanion data) {
     return LocalMessage(
@@ -1109,6 +1145,7 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
       viewOnce: data.viewOnce.present ? data.viewOnce.value : this.viewOnce,
       openedMs: data.openedMs.present ? data.openedMs.value : this.openedMs,
       deletedMs: data.deletedMs.present ? data.deletedMs.value : this.deletedMs,
+      editedMs: data.editedMs.present ? data.editedMs.value : this.editedMs,
     );
   }
 
@@ -1143,7 +1180,8 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
           ..write('replyToId: $replyToId, ')
           ..write('viewOnce: $viewOnce, ')
           ..write('openedMs: $openedMs, ')
-          ..write('deletedMs: $deletedMs')
+          ..write('deletedMs: $deletedMs, ')
+          ..write('editedMs: $editedMs')
           ..write(')'))
         .toString();
   }
@@ -1179,6 +1217,7 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
     viewOnce,
     openedMs,
     deletedMs,
+    editedMs,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1212,7 +1251,8 @@ class LocalMessage extends DataClass implements Insertable<LocalMessage> {
           other.replyToId == this.replyToId &&
           other.viewOnce == this.viewOnce &&
           other.openedMs == this.openedMs &&
-          other.deletedMs == this.deletedMs);
+          other.deletedMs == this.deletedMs &&
+          other.editedMs == this.editedMs);
 }
 
 class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
@@ -1245,6 +1285,7 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
   final Value<bool> viewOnce;
   final Value<int?> openedMs;
   final Value<int?> deletedMs;
+  final Value<int?> editedMs;
   final Value<int> rowid;
   const LocalMessagesCompanion({
     this.id = const Value.absent(),
@@ -1276,6 +1317,7 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
     this.viewOnce = const Value.absent(),
     this.openedMs = const Value.absent(),
     this.deletedMs = const Value.absent(),
+    this.editedMs = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LocalMessagesCompanion.insert({
@@ -1308,6 +1350,7 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
     this.viewOnce = const Value.absent(),
     this.openedMs = const Value.absent(),
     this.deletedMs = const Value.absent(),
+    this.editedMs = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        roomId = Value(roomId),
@@ -1344,6 +1387,7 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
     Expression<bool>? viewOnce,
     Expression<int>? openedMs,
     Expression<int>? deletedMs,
+    Expression<int>? editedMs,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1376,6 +1420,7 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
       if (viewOnce != null) 'view_once': viewOnce,
       if (openedMs != null) 'opened_ms': openedMs,
       if (deletedMs != null) 'deleted_ms': deletedMs,
+      if (editedMs != null) 'edited_ms': editedMs,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1410,6 +1455,7 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
     Value<bool>? viewOnce,
     Value<int?>? openedMs,
     Value<int?>? deletedMs,
+    Value<int?>? editedMs,
     Value<int>? rowid,
   }) {
     return LocalMessagesCompanion(
@@ -1442,6 +1488,7 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
       viewOnce: viewOnce ?? this.viewOnce,
       openedMs: openedMs ?? this.openedMs,
       deletedMs: deletedMs ?? this.deletedMs,
+      editedMs: editedMs ?? this.editedMs,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1536,6 +1583,9 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
     if (deletedMs.present) {
       map['deleted_ms'] = Variable<int>(deletedMs.value);
     }
+    if (editedMs.present) {
+      map['edited_ms'] = Variable<int>(editedMs.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1574,6 +1624,7 @@ class LocalMessagesCompanion extends UpdateCompanion<LocalMessage> {
           ..write('viewOnce: $viewOnce, ')
           ..write('openedMs: $openedMs, ')
           ..write('deletedMs: $deletedMs, ')
+          ..write('editedMs: $editedMs, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1987,6 +2038,7 @@ typedef $$LocalMessagesTableCreateCompanionBuilder =
       Value<bool> viewOnce,
       Value<int?> openedMs,
       Value<int?> deletedMs,
+      Value<int?> editedMs,
       Value<int> rowid,
     });
 typedef $$LocalMessagesTableUpdateCompanionBuilder =
@@ -2020,6 +2072,7 @@ typedef $$LocalMessagesTableUpdateCompanionBuilder =
       Value<bool> viewOnce,
       Value<int?> openedMs,
       Value<int?> deletedMs,
+      Value<int?> editedMs,
       Value<int> rowid,
     });
 
@@ -2174,6 +2227,11 @@ class $$LocalMessagesTableFilterComposer
 
   ColumnFilters<int> get deletedMs => $composableBuilder(
     column: $table.deletedMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get editedMs => $composableBuilder(
+    column: $table.editedMs,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2331,6 +2389,11 @@ class $$LocalMessagesTableOrderingComposer
     column: $table.deletedMs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get editedMs => $composableBuilder(
+    column: $table.editedMs,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$LocalMessagesTableAnnotationComposer
@@ -2446,6 +2509,9 @@ class $$LocalMessagesTableAnnotationComposer
 
   GeneratedColumn<int> get deletedMs =>
       $composableBuilder(column: $table.deletedMs, builder: (column) => column);
+
+  GeneratedColumn<int> get editedMs =>
+      $composableBuilder(column: $table.editedMs, builder: (column) => column);
 }
 
 class $$LocalMessagesTableTableManager
@@ -2508,6 +2574,7 @@ class $$LocalMessagesTableTableManager
                 Value<bool> viewOnce = const Value.absent(),
                 Value<int?> openedMs = const Value.absent(),
                 Value<int?> deletedMs = const Value.absent(),
+                Value<int?> editedMs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalMessagesCompanion(
                 id: id,
@@ -2539,6 +2606,7 @@ class $$LocalMessagesTableTableManager
                 viewOnce: viewOnce,
                 openedMs: openedMs,
                 deletedMs: deletedMs,
+                editedMs: editedMs,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2572,6 +2640,7 @@ class $$LocalMessagesTableTableManager
                 Value<bool> viewOnce = const Value.absent(),
                 Value<int?> openedMs = const Value.absent(),
                 Value<int?> deletedMs = const Value.absent(),
+                Value<int?> editedMs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalMessagesCompanion.insert(
                 id: id,
@@ -2603,6 +2672,7 @@ class $$LocalMessagesTableTableManager
                 viewOnce: viewOnce,
                 openedMs: openedMs,
                 deletedMs: deletedMs,
+                editedMs: editedMs,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

@@ -14,6 +14,7 @@ import '../../app/widgets/equalizer.dart';
 import '../../app/widgets/pressable.dart';
 import '../../app/widgets/message_view.dart';
 import '../../core/result/result.dart';
+import '../../data/chat_service.dart';
 import '../../data/local/app_database.dart';
 import '../../data/media_service.dart';
 import '../../data/providers.dart';
@@ -396,6 +397,19 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
   Future<void> _send() async {
     final text = _composer.text;
     if (text.trim().isEmpty) return;
+    if (_controller.editing != null) {
+      final ok = await _controller.edit(text);
+      if (!mounted) return;
+      if (!ok) {
+        _showMessage(
+          "Couldn't edit that message. You can edit text for 15 minutes.",
+        );
+        return;
+      }
+      HapticFeedback.lightImpact();
+      _composer.clear();
+      return;
+    }
     try {
       await _controller.send(text);
       HapticFeedback.lightImpact();
@@ -422,8 +436,29 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
 
   void _startReply(LocalMessage message) {
     HapticFeedback.selectionClick();
+    _controller.setEditing(null);
     _controller.setReplyTo(message);
     _composerFocus.requestFocus();
+  }
+
+  void _startEdit(LocalMessage message) {
+    HapticFeedback.selectionClick();
+    _controller.setReplyTo(null);
+    _controller.setEditing(message);
+    _composer.text = message.body;
+    _composer.selection = TextSelection.collapsed(
+      offset: _composer.text.length,
+    );
+    _composerFocus.requestFocus();
+  }
+
+  bool _canEdit(LocalMessage message) {
+    if (message.userId != currentUserId()) return false;
+    if (message.type != 'text' || message.status != 'sent') return false;
+    if (message.deletedMs != null || message.viewOnce) return false;
+    final at = message.serverCreatedMs ?? message.createdLocalMs;
+    return DateTime.now().millisecondsSinceEpoch - at <
+        ChatService.editWindow.inMilliseconds;
   }
 
   Future<void> _react(LocalMessage message, String emoji) async {
@@ -493,6 +528,10 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
   }
 
   Future<void> _sendVoice(VoiceClip clip) async {
+    if (_controller.editing != null) {
+      _controller.setEditing(null);
+      _composer.clear();
+    }
     await _controller.sendVoice(clip);
   }
 
@@ -677,6 +716,8 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
         : [
             if (sent && !viewOnce)
               const MenuAction('reply', Icons.reply_rounded, 'Reply'),
+            if (_canEdit(message))
+              const MenuAction('edit', Icons.edit_outlined, 'Edit'),
             if (sent && !viewOnce)
               MenuAction(
                 pinnedHere ? 'unpin' : 'pin',
@@ -736,6 +777,11 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
     // Closing the route restores focus to the composer; only Reply should open the keyboard.
     if (choice != 'reply') _composerFocus.unfocus();
     if (choice == null) return;
+    if (choice == 'pick_emoji') {
+      final emoji = await showReactionPicker(context);
+      if (emoji != null && emoji.isNotEmpty) await _react(message, emoji);
+      return;
+    }
     if (choice.startsWith('react:')) {
       await _react(message, choice.substring(6));
       return;
@@ -743,6 +789,8 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
     switch (choice) {
       case 'reply':
         _startReply(message);
+      case 'edit':
+        _startEdit(message);
       case 'copy':
         await Clipboard.setData(ClipboardData(text: message.body));
         _showMessage('Copied');
@@ -1202,11 +1250,18 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
                               onSend: _send,
                               onAttach: _showAttachSheet,
                               onVoiceReady: _sendVoice,
-                              replyTo: _controller.replyTo,
+                              replyTo: _controller.editing == null
+                                  ? _controller.replyTo
+                                  : null,
                               replyName: _controller.replyTo == null
                                   ? null
                                   : _nameOf(_controller.replyTo!.userId),
                               onCancelReply: () => _controller.setReplyTo(null),
+                              editing: _controller.editing,
+                              onCancelEdit: () {
+                                _controller.setEditing(null);
+                                _composer.clear();
+                              },
                               onMicDenied: () => _showMessage(
                                 'Allow the microphone in system settings to record voice notes.',
                                 action: SnackBarAction(

@@ -102,8 +102,16 @@ async function deliver(userIds: string[], note: (userId: string) => Note) {
             data: n.data,
             android: {
               priority: 'HIGH',
-              // Same tag replaces the previous notification of that kind (ux.md 13).
-              notification: { tag: n.tag, channel_id: 'messages' },
+              // One slot per room, updated in place, with a heads-up banner.
+              notification: {
+                tag: n.tag,
+                channel_id: 'messages',
+                sound: 'default',
+                notification_priority: 'PRIORITY_MAX',
+                visibility: 'PRIVATE',
+                default_sound: true,
+                default_vibrate_timings: true,
+              },
             },
           },
         }),
@@ -176,7 +184,7 @@ async function pushSocial(kind: string, id: string) {
 async function pushMessage(messageId: string) {
   const { data: msg } = await admin
     .from('messages')
-    .select('id, room_id, user_id, text, kind, ttl')
+    .select('id, room_id, user_id, text, kind, ttl, type')
     .eq('id', messageId)
     .maybeSingle();
   if (!msg || msg.kind !== 'user') return { sent: 0, reason: 'no_message' };
@@ -197,8 +205,28 @@ async function pushMessage(messageId: string) {
     .map((m) => m.user_id);
   if (recipients.length === 0) return { sent: 0, reason: 'all_present_or_muted' };
 
-  const title = `Room ${formatCode(room.code)} · ${sender?.name ?? 'Someone'}`;
-  const snippet = String(msg.text).slice(0, 100);
+  const senderName = sender?.name ?? 'Someone';
+  const roomLabel = `Room ${formatCode(room.code)}`;
+  const group = members.filter((m) => m.user_id !== msg.user_id).length > 1;
+  const kind = (msg as { type?: string }).type;
+  const raw = String(msg.text ?? '');
+  const preview = msg.ttl
+    ? 'New message'
+    : kind === 'image'
+      ? 'Photo'
+      : kind === 'voice'
+        ? 'Voice message'
+        : kind === 'file'
+          ? 'File'
+          : raw.slice(0, 160);
+  const title = group ? roomLabel : senderName;
+  const bodyFor = (count: number) => {
+    if (count > 1 && msg.ttl) return `${count} new messages`;
+    if (group) {
+      return count > 1 ? `${senderName}: ${count} new messages` : `${senderName}: ${preview}`;
+    }
+    return count > 1 ? `${count} new messages` : preview;
+  };
 
   // Unread user messages per recipient in this room, including the one just sent (ux.md 13).
   const { data: unreadRows } = await admin
@@ -213,17 +241,17 @@ async function pushMessage(messageId: string) {
     unreadByUser.set(row.user_id, (unreadByUser.get(row.user_id) ?? 0) + 1);
   }
 
-  // Rooms with a timer send a generic body (logic.md 10.2).
-  const bodyFor = (count: number) => {
-    if (msg.ttl) return count > 1 ? `${count} new messages` : 'New message';
-    return count > 1 ? `${count} new messages · ${snippet}` : snippet;
-  };
-
   return deliver(recipients, (userId) => ({
     title,
     body: bodyFor(Math.max(1, unreadByUser.get(userId) ?? 1)),
     tag: msg.room_id,
-    data: { type: 'message', room_id: msg.room_id, message_id: msg.id },
+    data: {
+      type: 'message',
+      room_id: msg.room_id,
+      message_id: msg.id,
+      sender_name: senderName,
+      room_label: roomLabel,
+    },
   }));
 }
 
