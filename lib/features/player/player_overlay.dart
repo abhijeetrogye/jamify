@@ -103,7 +103,6 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
   Timer? _tick;
   double _positionS = 0;
   double? _dragS;
-  bool _menuOpen = false;
 
   String? _artFor;
   Color _art = AppColors.navy;
@@ -141,13 +140,9 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
     super.dispose();
   }
 
-  /// Back closes the menu, then the full player, before any page is popped.
+  /// Back closes the full player before any page is popped.
   @override
   Future<bool> didPopRoute() async {
-    if (_menuOpen) {
-      setState(() => _menuOpen = false);
-      return true;
-    }
     if (host.expanded) {
       host.setExpanded(false);
       return true;
@@ -189,7 +184,6 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
     HapticFeedback.selectionClick();
     // Pages can claim Back priority later (for example a BackButtonListener); reclaim it.
     if (value) _back?.takePriority();
-    setState(() => _menuOpen = false);
     host.setExpanded(value);
   }
 
@@ -272,8 +266,6 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
                     height: kMiniPlayerHeight,
                     child: _miniControls(context),
                   ),
-
-                if (expanded && _menuOpen) ..._menu(context, topInset, artH),
               ],
             ),
           ),
@@ -502,7 +494,7 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
           child: SizedBox(
             height: topInset + _headerH,
             child: Padding(
-              padding: EdgeInsets.only(top: topInset, left: 6, right: 6),
+              padding: EdgeInsets.only(top: topInset, left: 4, right: 4),
               child: Row(
                 children: [
                   IconButton(
@@ -521,11 +513,14 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: Colors.white.withValues(alpha: 0.7),
                             fontSize: 10.5,
+                            letterSpacing: 0.6,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           host.roomLabel ?? 'Your room',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelLarge?.copyWith(
                             color: Colors.white,
                             letterSpacing: 1,
@@ -538,14 +533,14 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
                     tooltip: 'More',
                     color: Colors.white,
                     icon: const Icon(Icons.more_vert_rounded),
-                    onPressed: () => setState(() => _menuOpen = true),
+                    onPressed: () => _openPlayerMenu(context),
                   ),
                 ],
               ),
             ),
           ),
         ),
-        SizedBox(height: 20 + artH + 28),
+        SizedBox(height: 20 + artH + 20),
         Expanded(
           child: ListView(
             padding: EdgeInsets.fromLTRB(_artPad, 0, _artPad, bottom + 24),
@@ -771,84 +766,64 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
     );
   }
 
-  List<Widget> _menu(BuildContext context, double topInset, double artH) {
-    Widget item(
-      IconData icon,
-      String label,
-      VoidCallback onTap, {
-      bool danger = false,
-    }) {
-      final color = danger ? context.tokens.errorColor : Colors.white;
-      return InkWell(
-        onTap: () {
-          setState(() => _menuOpen = false);
-          onTap();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              Icon(icon, size: 22, color: color),
-              const SizedBox(width: 14),
-              Text(
-                label,
-                style: Theme.of(context).textTheme.bodyLarge
-                    ?.copyWith(color: color),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
+  /// Anchored to the bottom so it never floats over the title or transport, and
+  /// never sits under the YouTube platform view.
+  Future<void> _openPlayerMenu(BuildContext context) async {
+    final nav = rootNavigatorKey.currentContext ?? context;
     final hasSong = host.playback?.videoId != null;
-    return [
-      Positioned.fill(
-        child: GestureDetector(
-          onTap: () => setState(() => _menuOpen = false),
-          child: const ColoredBox(color: Color(0x66000000)),
-        ),
-      ),
-      // Below the artwork. The YouTube view is a platform surface and paints over any
-      // Flutter menu that overlaps it, which is why this must not sit on the video.
-      Positioned(
-        top: topInset + _headerH + 20 + artH + 12,
-        right: 16,
-        width: 270,
-        child: Material(
-          color: AppColors.nightHigh,
-          elevation: 12,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          clipBehavior: Clip.antiAlias,
+    final hasQueue = host.queue.isNotEmpty || hasSong;
+    final danger = context.tokens.errorColor;
+    await showModalBottomSheet<void>(
+      context: nav,
+      backgroundColor: AppColors.nightHigh,
+      showDragHandle: true,
+      builder: (sheet) {
+        Widget row(
+          IconData icon,
+          String label,
+          VoidCallback onTap, {
+          bool warn = false,
+        }) {
+          final color = warn ? danger : Colors.white;
+          return ListTile(
+            leading: Icon(icon, color: color),
+            title: Text(label, style: TextStyle(color: color)),
+            onTap: () {
+              Navigator.of(sheet).pop();
+              onTap();
+            },
+          );
+        }
+
+        return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              item(Icons.search_rounded, 'Add songs', _openSearch),
+              row(Icons.search_rounded, 'Add songs', _openSearch),
               if (hasSong)
-                item(
+                row(
                   Icons.stop_circle_outlined,
                   'Stop song for everyone',
                   () => host.clearSong(),
                 ),
-              if (host.queue.isNotEmpty || hasSong)
-                item(
+              if (hasQueue)
+                row(
                   Icons.delete_sweep_outlined,
                   'Clear all music',
                   () => host.clearSong(clearQueue: true),
-                  danger: true,
+                  warn: true,
                 ),
-              item(
+              row(
                 Icons.headset_off_rounded,
                 'Stop listening on this phone',
                 host.stopListening,
               ),
+              const SizedBox(height: 8),
             ],
           ),
-        ),
-      ),
-    ];
+        );
+      },
+    );
   }
 
   TextStyle? _timeStyle(ThemeData theme) => theme.textTheme.bodySmall?.copyWith(

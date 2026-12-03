@@ -317,6 +317,32 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
     if (error != null && mounted) _showMessage(error);
   }
 
+  Future<void> _openCallSheet() async {
+    final choice = await showAppSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.call_outlined),
+              title: const Text('Voice call'),
+              onTap: () => Navigator.of(sheet).pop('voice'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined),
+              title: const Text('Video call'),
+              onTap: () => Navigator.of(sheet).pop('video'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    await _startCall(video: choice == 'video');
+  }
+
   /// Who is in this room: avatars + names. Copy invite stays available from here too.
   Future<void> _showMembers() async {
     await _controller.loadMembers();
@@ -1005,14 +1031,12 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
             ),
             actions: [
               IconButton(
-                tooltip: 'Voice call',
-                onPressed: () => _startCall(video: false),
+                tooltip: 'Call',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                onPressed: _openCallSheet,
                 icon: const Icon(Icons.call_outlined),
-              ),
-              IconButton(
-                tooltip: 'Video call',
-                onPressed: () => _startCall(video: true),
-                icon: const Icon(Icons.videocam_outlined),
               ),
               _JamButton(
                 listening: listeningHere,
@@ -1030,11 +1054,14 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
               ),
               PopupMenuButton<String>(
                 tooltip: 'More',
+                padding: EdgeInsets.zero,
                 icon: const Icon(Icons.more_vert_rounded),
                 position: PopupMenuPosition.under,
                 offset: Offset(0, miniPlayerInset(activePlayerHost)),
                 onSelected: (value) {
                   switch (value) {
+                    case 'video':
+                      _startCall(video: true);
                     case 'search':
                       _openSearch();
                     case 'queue':
@@ -1059,22 +1086,36 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
                 },
                 itemBuilder: (_) => [
                   const PopupMenuItem(
+                    value: 'video',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.videocam_outlined),
+                      title: Text('Video call'),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                  ),
+                  const PopupMenuItem(
                     value: 'search',
                     child: ListTile(
+                      dense: true,
                       leading: Icon(Icons.library_music_outlined),
                       title: Text('Add songs'),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   const PopupMenuItem(
                     value: 'queue',
                     child: ListTile(
+                      dense: true,
                       leading: Icon(Icons.queue_music_rounded),
                       title: Text('Music and Up next'),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   PopupMenuItem(
                     value: 'listen',
                     child: ListTile(
+                      dense: true,
                       leading: Icon(
                         listeningHere
                             ? Icons.headset_off_outlined
@@ -1085,41 +1126,52 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
                             ? 'Stop music on this phone'
                             : 'Join the music',
                       ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   const PopupMenuItem(
                     value: 'find',
                     child: ListTile(
+                      dense: true,
                       leading: Icon(Icons.search_rounded),
                       title: Text('Search chat'),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   const PopupMenuItem(
                     value: 'friends',
                     child: ListTile(
+                      dense: true,
                       leading: Icon(Icons.group_add_rounded),
                       title: Text('Invite friends'),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   const PopupMenuItem(
                     value: 'invite',
                     child: ListTile(
+                      dense: true,
                       leading: Icon(Icons.link_rounded),
                       title: Text('Copy invite'),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   const PopupMenuItem(
                     value: 'wallpaper',
                     child: ListTile(
+                      dense: true,
                       leading: Icon(Icons.wallpaper_rounded),
                       title: Text('Chat wallpaper'),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   const PopupMenuItem(
                     value: 'settings',
                     child: ListTile(
+                      dense: true,
                       leading: Icon(Icons.tune_rounded),
                       title: Text('Room settings'),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                 ],
@@ -1336,21 +1388,21 @@ class _RoomTitle extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        padding: const EdgeInsets.fromLTRB(2, 4, 8, 4),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
           children: [
             if (shown.isNotEmpty)
               SizedBox(
-                width: 36.0 + (shown.length - 1) * 22,
-                height: 36,
+                width: 34.0 + (shown.length - 1) * 18,
+                height: 34,
                 child: Stack(
+                  clipBehavior: Clip.none,
                   children: [
                     for (var i = shown.length - 1; i >= 0; i--)
                       Positioned(
-                        left: i * 22.0,
+                        left: i * 18.0,
                         child: Container(
-                          padding: const EdgeInsets.all(2),
+                          padding: const EdgeInsets.all(1.5),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: ring,
@@ -1358,7 +1410,7 @@ class _RoomTitle extends StatelessWidget {
                           child: MemberAvatar(
                             name: shown[i].name,
                             userId: shown[i].userId,
-                            size: 32,
+                            size: 30,
                             online:
                                 presence.onlineUsers.contains(shown[i].userId)
                                 ? true
@@ -1370,21 +1422,25 @@ class _RoomTitle extends StatelessWidget {
                   ],
                 ),
               ),
-            if (shown.isNotEmpty) const SizedBox(width: 10),
-            Flexible(
+            if (shown.isNotEmpty) const SizedBox(width: 8),
+            Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        code,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          letterSpacing: 1.2,
-                          fontWeight: FontWeight.w700,
+                      Flexible(
+                        child: Text(
+                          code,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            letterSpacing: 1.0,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -1395,8 +1451,8 @@ class _RoomTitle extends StatelessWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 1),
                   Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
                       if (presence.onlineUsers.isNotEmpty) ...[
                         Container(
@@ -1409,12 +1465,14 @@ class _RoomTitle extends StatelessWidget {
                         ),
                         const SizedBox(width: 5),
                       ],
-                      Flexible(
+                      Expanded(
                         child: Text(
                           subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            height: 1.15,
+                          ),
                         ),
                       ),
                     ],
@@ -1551,15 +1609,16 @@ class _JamButton extends StatelessWidget {
     final fg = listening
         ? theme.colorScheme.surface
         : theme.colorScheme.onSurface;
+    final text = label ?? (listening ? (playing ? 'Playing' : 'Music') : 'Jam');
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.only(left: 2, right: 2, top: 10, bottom: 10),
       child: Pressable(
         onTap: onTap,
         semanticLabel: listening ? 'Music in this room' : 'Join the music',
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
           decoration: BoxDecoration(
             color: fill,
             borderRadius: BorderRadius.circular(12),
@@ -1571,11 +1630,14 @@ class _JamButton extends StatelessWidget {
               if (listening)
                 EqualizerBars(size: 11, color: fg, playing: playing)
               else
-                Icon(Icons.headphones_rounded, size: 17, color: fg),
-              const SizedBox(width: 7),
+                Icon(Icons.headphones_rounded, size: 16, color: fg),
+              const SizedBox(width: 5),
               Text(
-                label ?? (listening ? (playing ? 'Playing' : 'Music') : 'Jam'),
-                style: theme.textTheme.labelLarge?.copyWith(color: fg),
+                text,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: fg,
+                  fontSize: 13,
+                ),
               ),
             ],
           ),
