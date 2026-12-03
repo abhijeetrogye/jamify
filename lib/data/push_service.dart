@@ -17,6 +17,7 @@ import 'clock_service.dart';
 import 'local/app_database.dart';
 
 const _pushChannelId = 'messages_v2';
+const _callChannelId = 'calls_v1';
 
 FirebaseOptions get _firebaseOptions => FirebaseOptions(
   apiKey: Env.firebaseApiKey,
@@ -31,7 +32,9 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await _ensureFirebase();
-    await _savePushInbox(message.data);
+    if (message.data['type'] != 'call') {
+      await _savePushInbox(message.data);
+    }
     await showPushBanner(message.data);
   } catch (error) {
     AppLog.warn('push', 'background ingest failed', error: error);
@@ -74,12 +77,23 @@ Future<void> showPushBanner(
     return;
   }
   final local = plugin ?? FlutterLocalNotificationsPlugin();
-  const channel = AndroidNotificationChannel(
-    _pushChannelId,
-    'Messages',
-    description: 'New messages in your rooms',
-    importance: Importance.max,
-  );
+  final isCall = data['type'] == 'call';
+  final channel = isCall
+      ? const AndroidNotificationChannel(
+          _callChannelId,
+          'Calls',
+          description: 'Incoming voice and video calls',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        )
+      : const AndroidNotificationChannel(
+          _pushChannelId,
+          'Messages',
+          description: 'New messages in your rooms',
+          importance: Importance.max,
+        );
   if (plugin == null) {
     await local.initialize(
       settings: const InitializationSettings(
@@ -110,8 +124,14 @@ Future<void> showPushBanner(
         importance: Importance.max,
         priority: Priority.max,
         tag: slot,
-        category: AndroidNotificationCategory.message,
-        styleInformation: sender == null
+        category: isCall
+            ? AndroidNotificationCategory.call
+            : AndroidNotificationCategory.message,
+        fullScreenIntent: isCall,
+        audioAttributesUsage: isCall
+            ? AudioAttributesUsage.notificationRingtone
+            : AudioAttributesUsage.notification,
+        styleInformation: sender == null || isCall
             ? null
             : MessagingStyleInformation(
                 Person(name: sender, key: sender),
@@ -129,6 +149,14 @@ Future<void> showPushBanner(
     ),
     payload: (roomId != null && roomId.isNotEmpty) ? roomId : path,
   );
+}
+
+/// Clears the ringing banner when the call is answered, declined, or missed.
+Future<void> dismissIncomingCall(String callId) async {
+  try {
+    final tag = 'call_$callId';
+    await FlutterLocalNotificationsPlugin().cancel(id: tag.hashCode, tag: tag);
+  } catch (_) {}
 }
 
 String? _socialPathOf(Map<String, dynamic> data) {
@@ -285,18 +313,29 @@ class PushService {
           }
         },
       );
-      await _local
+      final androidPlugin = _local
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.createNotificationChannel(
-            const AndroidNotificationChannel(
-              _channelId,
-              'Messages',
-              description: 'New messages in your rooms',
-              importance: Importance.max,
-            ),
-          );
+          >();
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _channelId,
+          'Messages',
+          description: 'New messages in your rooms',
+          importance: Importance.max,
+        ),
+      );
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _callChannelId,
+          'Calls',
+          description: 'Incoming voice and video calls',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        ),
+      );
 
       final launched = await _local.getNotificationAppLaunchDetails();
       final launchPayload = launched?.notificationResponse?.payload;
@@ -387,6 +426,7 @@ class PushService {
     final notification = message.notification;
     data.putIfAbsent('title', () => notification?.title ?? '');
     data.putIfAbsent('body', () => notification?.body ?? '');
+    if (data['type'] == 'call') return;
     final roomId = data['room_id'] as String?;
     if (roomId != null && roomId.isNotEmpty) {
       try {

@@ -309,6 +309,14 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
     if (mounted) _showMessage('Invite copied');
   }
 
+  Future<void> _startCall({required bool video}) async {
+    HapticFeedback.selectionClick();
+    final error = await ref
+        .read(callControllerProvider)
+        .start(roomId: widget.room.id, video: video);
+    if (error != null && mounted) _showMessage(error);
+  }
+
   /// Who is in this room: avatars + names. Copy invite stays available from here too.
   Future<void> _showMembers() async {
     await _controller.loadMembers();
@@ -996,6 +1004,16 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
               onTap: _showMembers,
             ),
             actions: [
+              IconButton(
+                tooltip: 'Voice call',
+                onPressed: () => _startCall(video: false),
+                icon: const Icon(Icons.call_outlined),
+              ),
+              IconButton(
+                tooltip: 'Video call',
+                onPressed: () => _startCall(video: true),
+                icon: const Icon(Icons.videocam_outlined),
+              ),
               _JamButton(
                 listening: listeningHere,
                 playing: listeningHere && host.playingHere,

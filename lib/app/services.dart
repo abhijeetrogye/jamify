@@ -8,6 +8,7 @@ import '../data/chat_service.dart';
 import '../data/presence_service.dart';
 import '../data/push_service.dart';
 import '../data/social_service.dart';
+import '../features/calls/call_controller.dart';
 import 'router.dart';
 import '../data/clock_service.dart';
 import '../data/local/app_database.dart';
@@ -251,6 +252,17 @@ final autoJoinProvider = Provider<AutoJoin>((ref) {
     autoJoin.dispose();
   });
   return autoJoin;
+});
+
+final callControllerProvider = Provider<CallController>((ref) {
+  final controller = CallController(
+    client: Supabase.instance.client,
+    onHoldMusic: () => ref.read(playerHostProvider).holdForVoice(),
+    onReleaseMusic: () => ref.read(playerHostProvider).releaseForVoice(),
+  );
+  controller.startWatching();
+  ref.onDispose(controller.dispose);
+  return controller;
 });
 
 final playerHostProvider = Provider<PlayerHost>((ref) {

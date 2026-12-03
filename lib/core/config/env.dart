@@ -26,7 +26,12 @@ abstract final class Env {
     'GOOGLE_WEB_CLIENT_ID',
   );
 
+  /// Agora App ID (public). The certificate is only on the `agora-token` function.
+  static const agoraAppId = String.fromEnvironment('AGORA_APP_ID');
+
   static bool get isGoogleConfigured => googleWebClientId.isNotEmpty;
+
+  static bool get isAgoraConfigured => agoraAppId.isNotEmpty;
 
   static bool get isSupabaseConfigured =>
       supabaseUrl.isNotEmpty && supabasePublishableKey.isNotEmpty;

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/app_restart.dart';
 import '../../app/preferences.dart';
 import '../../app/services.dart';
+import '../calls/call_controller.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/settings_group.dart';
@@ -121,9 +122,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
     setState(() => _signingOut = true);
     final host = ref.read(playerHostProvider);
+    final calls = ref.read(callControllerProvider);
     final push = ref.read(pushServiceProvider);
     final account = ref.read(accountRepositoryProvider);
     final db = ref.read(appDatabaseProvider);
+    if (calls.phase != CallPhase.idle) await calls.hangUp();
     if (host.listeningRoomId != null) {
       await host.stopListening(writePause: true);
     }

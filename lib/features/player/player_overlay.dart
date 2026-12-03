@@ -7,6 +7,7 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../app/router.dart';
 import '../../app/services.dart';
+import '../calls/call_controller.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/aurora.dart';
@@ -68,10 +69,12 @@ class PlayerOverlay extends ConsumerWidget {
       builder: (context, active, _) {
         if (!active) return const SizedBox.shrink();
         final host = ref.read(playerHostProvider);
+        final calls = ref.read(callControllerProvider);
         return ListenableBuilder(
-          listenable: host,
+          listenable: Listenable.merge([host, calls]),
           builder: (context, _) {
             if (!host.isListening) return const SizedBox.shrink();
+            if (calls.phase != CallPhase.idle) return const SizedBox.shrink();
             return _PlayerLayer(host: host);
           },
         );

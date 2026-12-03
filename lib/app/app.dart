@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/calls/call_overlay.dart';
 import '../features/player/player_overlay.dart';
 import 'preferences.dart';
 import 'router.dart';
@@ -41,6 +42,7 @@ class _JamifyAppState extends ConsumerState<JamifyApp> {
     if (foreground) {
       activeOutbox?.kick();
       unawaited(_syncInbox());
+      unawaited(_syncCalls());
     }
   }
 
@@ -53,6 +55,12 @@ class _JamifyAppState extends ConsumerState<JamifyApp> {
     } catch (error) {
       // Signed out, or the database override is not mounted yet.
     }
+  }
+
+  Future<void> _syncCalls() async {
+    try {
+      await ref.read(callControllerProvider).refresh();
+    } catch (_) {}
   }
 
   @override
@@ -95,6 +103,7 @@ class _ShellState extends State<_Shell> {
       children: [
         VersionGate(child: widget.child),
         const Positioned.fill(child: PlayerOverlay()),
+        const CallOverlay(),
       ],
     ),
   );

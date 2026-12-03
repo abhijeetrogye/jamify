@@ -250,6 +250,35 @@ async function pushMessage(messageId: string) {
   }));
 }
 
+async function pushCall(callId: string, userId: string) {
+  if (!userId) return { sent: 0 };
+  const { data: call } = await admin
+    .from('calls')
+    .select('id, room_id, kind, status, started_by')
+    .eq('id', callId)
+    .maybeSingle();
+  if (!call || call.status === 'ended') return { sent: 0, reason: 'ended' };
+
+  const [{ data: who }, { data: room }] = await Promise.all([
+    admin.from('profiles').select('name').eq('id', call.started_by).maybeSingle(),
+    admin.from('rooms').select('code').eq('id', call.room_id).maybeSingle(),
+  ]);
+  const video = call.kind === 'video';
+  const caller = who?.name ?? 'Someone';
+  return deliver([userId], () => ({
+    title: caller,
+    body: video ? 'Incoming video call' : 'Incoming voice call',
+    tag: `call_${call.id}`,
+    data: {
+      type: 'call',
+      call_id: call.id,
+      room_id: call.room_id,
+      kind: call.kind,
+      sender_name: caller,
+    },
+  }));
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   if (req.headers.get('x-push-secret') !== Deno.env.get('PUSH_WEBHOOK_SECRET')) {
@@ -259,7 +288,9 @@ Deno.serve(async (req: Request) => {
   const body = await req.json().catch(() => ({}));
   try {
     let result: Record<string, unknown>;
-    if (body.kind && body.id) {
+    if (body.kind === 'call' && body.id && body.user_id) {
+      result = await pushCall(String(body.id), String(body.user_id));
+    } else if (body.kind && body.id) {
       result = await pushSocial(String(body.kind), String(body.id));
     } else if (body.message_id) {
       result = await pushMessage(String(body.message_id));
