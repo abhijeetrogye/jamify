@@ -98,21 +98,16 @@ async function deliver(userIds: string[], note: (userId: string) => Note) {
         body: JSON.stringify({
           message: {
             token: t.token,
-            notification: { title: n.title, body: n.body },
-            data: n.data,
-            android: {
-              priority: 'HIGH',
-              // One slot per room, updated in place, with a heads-up banner.
-              notification: {
-                tag: n.tag,
-                channel_id: 'messages',
-                sound: 'default',
-                notification_priority: 'PRIORITY_MAX',
-                visibility: 'PRIVATE',
-                default_sound: true,
-                default_vibrate_timings: true,
-              },
+            // Data only. Android starts the app so it can save the message, then the
+            // app posts the banner. A notification payload would show the banner and
+            // leave the text on the server until the room is opened.
+            data: {
+              ...n.data,
+              title: n.title,
+              body: n.body,
+              tag: n.tag,
             },
+            android: { priority: 'HIGH' },
           },
         }),
       });

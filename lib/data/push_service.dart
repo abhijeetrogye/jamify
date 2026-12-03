@@ -4,16 +4,141 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/config/env.dart';
 import '../core/logging/app_log.dart';
+import '../services/supabase/supabase_bootstrap.dart';
+import 'chat_service.dart';
+import 'clock_service.dart';
+import 'local/app_database.dart';
 
-/// Background messages are shown by the system. Nothing to do here.
+const _pushChannelId = 'messages_v2';
+
+FirebaseOptions get _firebaseOptions => FirebaseOptions(
+  apiKey: Env.firebaseApiKey,
+  appId: Env.firebaseAppId,
+  messagingSenderId: Env.firebaseSenderId,
+  projectId: Env.firebaseProjectId,
+);
+
+/// A data push woke the process. Save the message, then show the banner.
 @pragma('vm:entry-point')
-Future<void> firebaseBackgroundHandler(RemoteMessage message) async {}
+Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await _ensureFirebase();
+    await _savePushInbox(message.data);
+    await showPushBanner(message.data);
+  } catch (error) {
+    AppLog.warn('push', 'background ingest failed', error: error);
+  }
+}
+
+Future<void> _ensureFirebase() async {
+  if (!Env.isFirebaseConfigured || Firebase.apps.isNotEmpty) return;
+  await Firebase.initializeApp(options: _firebaseOptions);
+}
+
+/// Writes undelivered messages for [data]'s room into the local database.
+Future<void> _savePushInbox(Map<String, dynamic> data) async {
+  final roomId = data['room_id'] as String?;
+  if (roomId == null || roomId.isEmpty || !Env.isSupabaseConfigured) return;
+  await initSupabase();
+  final client = Supabase.instance.client;
+  if (client.auth.currentUser == null) return;
+  final db = await AppDatabase.open();
+  try {
+    final chat = ChatService(
+      db: db,
+      client: client,
+      clock: ClockService(client),
+    );
+    await chat.catchUp(roomId);
+  } finally {
+    await db.close();
+  }
+}
+
+/// Banner the app posts itself, after the message is on disk.
+Future<void> showPushBanner(
+  Map<String, dynamic> data, {
+  FlutterLocalNotificationsPlugin? plugin,
+}) async {
+  final title = data['title'] as String?;
+  final body = data['body'] as String?;
+  if ((title == null || title.isEmpty) && (body == null || body.isEmpty)) {
+    return;
+  }
+  final local = plugin ?? FlutterLocalNotificationsPlugin();
+  const channel = AndroidNotificationChannel(
+    _pushChannelId,
+    'Messages',
+    description: 'New messages in your rooms',
+    importance: Importance.max,
+  );
+  if (plugin == null) {
+    await local.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      ),
+    );
+  }
+  await local
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >()
+      ?.createNotificationChannel(channel);
+
+  final roomId = data['room_id'] as String?;
+  final path = _socialPathOf(data);
+  final slot = (data['tag'] as String?) ?? roomId ?? path ?? title;
+  final sender = data['sender_name'] as String?;
+  final roomLabel = data['room_label'] as String?;
+  await local.show(
+    id: slot?.hashCode ?? (title ?? body ?? '').hashCode,
+    title: title,
+    body: body,
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        channel.id,
+        channel.name,
+        channelDescription: channel.description,
+        importance: Importance.max,
+        priority: Priority.max,
+        tag: slot,
+        category: AndroidNotificationCategory.message,
+        styleInformation: sender == null
+            ? null
+            : MessagingStyleInformation(
+                Person(name: sender, key: sender),
+                conversationTitle: roomLabel,
+                groupConversation: roomLabel != null,
+                messages: [
+                  Message(
+                    body ?? '',
+                    DateTime.now(),
+                    Person(name: sender, key: sender),
+                  ),
+                ],
+              ),
+      ),
+    ),
+    payload: (roomId != null && roomId.isNotEmpty) ? roomId : path,
+  );
+}
+
+String? _socialPathOf(Map<String, dynamic> data) {
+  final type = data['type'] as String?;
+  return type == 'friend_request' ||
+          type == 'friend_accepted' ||
+          type == 'room_invite'
+      ? '/friends'
+      : null;
+}
 
 /// What the app can tell the user about notifications on this device.
 enum PushStatus {
@@ -39,10 +164,11 @@ class PushService {
     required this.prefs,
     required this.onOpenRoom,
     this.onOpenPath,
+    this.onInbox,
   });
 
   static const _tag = 'push';
-  static const _channelId = 'messages';
+  static const _channelId = _pushChannelId;
   static const _dismissedKey = 'push_prompt_dismissed';
   static const _askedKey = 'push_permission_asked';
   static const _notificationsChannel = MethodChannel(
@@ -55,6 +181,9 @@ class PushService {
 
   /// Opens an app route (friend requests and room invites open the friends screen).
   final void Function(String path)? onOpenPath;
+
+  /// Saves the pushed room on this process's database before the banner is shown.
+  final Future<void> Function(String roomId)? onInbox;
 
   final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
@@ -140,15 +269,7 @@ class PushService {
     _started = true;
 
     try {
-      await Firebase.initializeApp(
-        options: FirebaseOptions(
-          apiKey: Env.firebaseApiKey,
-          appId: Env.firebaseAppId,
-          messagingSenderId: Env.firebaseSenderId,
-          projectId: Env.firebaseProjectId,
-        ),
-      );
-      FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
+      await _ensureFirebase();
 
       await _local.initialize(
         settings: const InitializationSettings(
@@ -173,9 +294,21 @@ class PushService {
               _channelId,
               'Messages',
               description: 'New messages in your rooms',
-              importance: Importance.high,
+              importance: Importance.max,
             ),
           );
+
+      final launched = await _local.getNotificationAppLaunchDetails();
+      final launchPayload = launched?.notificationResponse?.payload;
+      if ((launched?.didNotificationLaunchApp ?? false) &&
+          launchPayload != null &&
+          launchPayload.isNotEmpty) {
+        if (launchPayload.startsWith('/')) {
+          onOpenPath?.call(launchPayload);
+        } else {
+          onOpenRoom(launchPayload);
+        }
+      }
 
       final messaging = FirebaseMessaging.instance;
       _foreground = FirebaseMessaging.onMessage.listen(_showForeground);
@@ -248,58 +381,21 @@ class PushService {
     }
   }
 
-  /// Foreground messages get the same per-room notification slot as background ones
-  /// (one conversation, updated in place, with the sender's name).
+  /// The app is open. Save on this database, then show the same banner.
   Future<void> _showForeground(RemoteMessage message) async {
+    final data = Map<String, dynamic>.from(message.data);
     final notification = message.notification;
-    if (notification == null) return;
-    final roomId = message.data['room_id'] as String?;
-    final path = _socialPath(message.data);
-    final slot = roomId ?? path ?? message.messageId;
-    final sender = message.data['sender_name'] as String?;
-    final roomLabel = message.data['room_label'] as String?;
-    final body = notification.body ?? '';
-    await _local.show(
-      id: slot?.hashCode ?? message.hashCode,
-      title: notification.title,
-      body: body,
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails(
-          _channelId,
-          'Messages',
-          channelDescription: 'New messages in your rooms',
-          importance: Importance.max,
-          priority: Priority.max,
-          tag: slot,
-          category: AndroidNotificationCategory.message,
-          styleInformation: sender == null
-              ? null
-              : MessagingStyleInformation(
-                  Person(name: sender, key: sender),
-                  conversationTitle: roomLabel,
-                  groupConversation: roomLabel != null,
-                  messages: [
-                    Message(
-                      body,
-                      DateTime.now(),
-                      Person(name: sender, key: sender),
-                    ),
-                  ],
-                ),
-        ),
-      ),
-      payload: roomId ?? path,
-    );
-  }
-
-  /// Friend requests, accepted requests, and room invites all open the friends screen.
-  static String? _socialPath(Map<String, dynamic> data) {
-    final type = data['type'] as String?;
-    return type == 'friend_request' ||
-            type == 'friend_accepted' ||
-            type == 'room_invite'
-        ? '/friends'
-        : null;
+    data.putIfAbsent('title', () => notification?.title ?? '');
+    data.putIfAbsent('body', () => notification?.body ?? '');
+    final roomId = data['room_id'] as String?;
+    if (roomId != null && roomId.isNotEmpty) {
+      try {
+        await onInbox?.call(roomId);
+      } catch (error) {
+        AppLog.warn(_tag, 'inbox save failed', error: error);
+      }
+    }
+    await showPushBanner(data, plugin: _local);
   }
 
   void _openFrom(RemoteMessage message) {
@@ -308,7 +404,7 @@ class PushService {
       onOpenRoom(roomId);
       return;
     }
-    final path = _socialPath(message.data);
+    final path = _socialPathOf(message.data);
     if (path != null) onOpenPath?.call(path);
   }
 

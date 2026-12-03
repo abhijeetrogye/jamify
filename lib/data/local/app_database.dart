@@ -88,6 +88,12 @@ class AppDatabase extends _$AppDatabase {
   /// In-memory database for tests.
   static AppDatabase inMemory() => AppDatabase(NativeDatabase.memory());
 
+  /// Makes open message queries read the file again. A push can write from another
+  /// isolate; this connection's watchers would otherwise keep the old rows.
+  void refreshMessageWatchers() {
+    notifyUpdates({TableUpdate.onTable(localMessages)});
+  }
+
   /// Removes every message and reaction. Used when signing out, so the next account on this
   /// phone never sees the previous one's chats.
   Future<void> wipe() async {

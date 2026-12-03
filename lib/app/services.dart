@@ -203,6 +203,7 @@ final pushServiceProvider = Provider<PushService>((ref) {
     prefs: ref.watch(sharedPreferencesProvider),
     onOpenRoom: (roomId) => ref.read(goRouterProvider).push('/rooms/$roomId'),
     onOpenPath: (path) => ref.read(goRouterProvider).push(path),
+    onInbox: (roomId) => ref.read(chatServiceProvider).catchUp(roomId),
   );
   ref.onDispose(service.dispose);
   return service;

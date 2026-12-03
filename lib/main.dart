@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -12,13 +14,26 @@ import 'app/app_restart.dart';
 import 'app/preferences.dart';
 import 'app/services.dart';
 import 'app/widgets/glass.dart';
+import 'core/config/env.dart';
 import 'core/error/global_error_handler.dart';
 import 'data/local/app_database.dart';
+import 'data/push_service.dart';
 import 'services/supabase/supabase_bootstrap.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installGlobalErrorHandlers();
+  if (Env.isFirebaseConfigured) {
+    await Firebase.initializeApp(
+      options: FirebaseOptions(
+        apiKey: Env.firebaseApiKey,
+        appId: Env.firebaseAppId,
+        messagingSenderId: Env.firebaseSenderId,
+        projectId: Env.firebaseProjectId,
+      ),
+    );
+    FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
+  }
   GlassPerformance.start();
   await initSupabase();
 

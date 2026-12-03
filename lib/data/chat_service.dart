@@ -448,6 +448,21 @@ class ChatService {
         .get();
   }
 
+  /// Every room this account belongs to. Used when a push wakes the phone, so the
+  /// chat is already stored before the room screen opens.
+  Future<void> catchUpMine() async {
+    final me = myId;
+    if (me == null) return;
+    final rows = await client
+        .from('room_members')
+        .select('room_id')
+        .eq('user_id', me);
+    for (final row in rows) {
+      final roomId = row['room_id'] as String?;
+      if (roomId != null && roomId.isNotEmpty) await catchUp(roomId);
+    }
+  }
+
   /// Catch-up (logic 5.7): fetch undelivered, store, acknowledge, repeat until empty.
   Future<int> catchUp(String roomId) async {
     var total = 0;

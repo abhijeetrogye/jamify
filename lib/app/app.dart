@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,7 +38,21 @@ class _JamifyAppState extends ConsumerState<JamifyApp> {
     activeRoomSessions?.setForeground(foreground);
     activePresence?.setForeground(foreground);
     activeAutoJoin?.setForeground(foreground);
-    if (foreground) activeOutbox?.kick();
+    if (foreground) {
+      activeOutbox?.kick();
+      unawaited(_syncInbox());
+    }
+  }
+
+  /// Local watches re-read rows a background push already saved, then anything
+  /// that push missed is fetched on this connection.
+  Future<void> _syncInbox() async {
+    try {
+      ref.read(appDatabaseProvider).refreshMessageWatchers();
+      await ref.read(chatServiceProvider).catchUpMine();
+    } catch (error) {
+      // Signed out, or the database override is not mounted yet.
+    }
   }
 
   @override
