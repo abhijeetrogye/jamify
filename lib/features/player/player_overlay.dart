@@ -140,9 +140,13 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
     super.dispose();
   }
 
-  /// Back closes the full player before any page is popped.
+  /// Back closes the menu, then the full player, before any page is popped.
   @override
   Future<bool> didPopRoute() async {
+    if (_menuOpen) {
+      setState(() => _menuOpen = false);
+      return true;
+    }
     if (host.expanded) {
       host.setExpanded(false);
       return true;
@@ -180,10 +184,13 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
     });
   }
 
+  bool _menuOpen = false;
+
   void _setExpanded(bool value) {
     HapticFeedback.selectionClick();
     // Pages can claim Back priority later (for example a BackButtonListener); reclaim it.
     if (value) _back?.takePriority();
+    if (!value) _menuOpen = false;
     host.setExpanded(value);
   }
 
@@ -266,6 +273,10 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
                     height: kMiniPlayerHeight,
                     child: _miniControls(context),
                   ),
+
+                // Drawn in this overlay (above the navigator). A Navigator sheet
+                // would open under the player and look broken when minimized.
+                if (expanded && _menuOpen) ..._playerMenu(context),
               ],
             ),
           ),
@@ -533,7 +544,7 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
                     tooltip: 'More',
                     color: Colors.white,
                     icon: const Icon(Icons.more_vert_rounded),
-                    onPressed: () => _openPlayerMenu(context),
+                    onPressed: () => setState(() => _menuOpen = true),
                   ),
                 ],
               ),
@@ -766,64 +777,89 @@ class _PlayerLayerState extends ConsumerState<_PlayerLayer>
     );
   }
 
-  /// Anchored to the bottom so it never floats over the title or transport, and
-  /// never sits under the YouTube platform view.
-  Future<void> _openPlayerMenu(BuildContext context) async {
-    final nav = rootNavigatorKey.currentContext ?? context;
+  /// Bottom sheet inside the player overlay so it stays on top of the full player.
+  List<Widget> _playerMenu(BuildContext context) {
     final hasSong = host.playback?.videoId != null;
     final hasQueue = host.queue.isNotEmpty || hasSong;
-    final danger = context.tokens.errorColor;
-    await showModalBottomSheet<void>(
-      context: nav,
-      backgroundColor: AppColors.nightHigh,
-      showDragHandle: true,
-      builder: (sheet) {
-        Widget row(
-          IconData icon,
-          String label,
-          VoidCallback onTap, {
-          bool warn = false,
-        }) {
-          final color = warn ? danger : Colors.white;
-          return ListTile(
-            leading: Icon(icon, color: color),
-            title: Text(label, style: TextStyle(color: color)),
-            onTap: () {
-              Navigator.of(sheet).pop();
-              onTap();
-            },
-          );
-        }
+    final bottom = MediaQuery.paddingOf(context).bottom;
 
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              row(Icons.search_rounded, 'Add songs', _openSearch),
-              if (hasSong)
-                row(
-                  Icons.stop_circle_outlined,
-                  'Stop song for everyone',
-                  () => host.clearSong(),
+    Widget row(
+      IconData icon,
+      String label,
+      VoidCallback onTap, {
+      bool danger = false,
+    }) {
+      final color = danger ? context.tokens.errorColor : Colors.white;
+      return ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(label, style: TextStyle(color: color)),
+        onTap: () {
+          setState(() => _menuOpen = false);
+          onTap();
+        },
+      );
+    }
+
+    return [
+      Positioned.fill(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _menuOpen = false),
+          child: const ColoredBox(color: Color(0x99000000)),
+        ),
+      ),
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: Material(
+          color: AppColors.nightHigh,
+          elevation: 16,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 8),
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.28),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
                 ),
-              if (hasQueue)
+                const SizedBox(height: 4),
+                row(Icons.search_rounded, 'Add songs', _openSearch),
+                if (hasSong)
+                  row(
+                    Icons.stop_circle_outlined,
+                    'Stop song for everyone',
+                    () => host.clearSong(),
+                  ),
+                if (hasQueue)
+                  row(
+                    Icons.delete_sweep_outlined,
+                    'Clear all music',
+                    () => host.clearSong(clearQueue: true),
+                    danger: true,
+                  ),
                 row(
-                  Icons.delete_sweep_outlined,
-                  'Clear all music',
-                  () => host.clearSong(clearQueue: true),
-                  warn: true,
+                  Icons.headset_off_rounded,
+                  'Stop listening on this phone',
+                  host.stopListening,
                 ),
-              row(
-                Icons.headset_off_rounded,
-                'Stop listening on this phone',
-                host.stopListening,
-              ),
-              const SizedBox(height: 8),
-            ],
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
-        );
-      },
-    );
+        ),
+      ),
+    ];
   }
 
   TextStyle? _timeStyle(ThemeData theme) => theme.textTheme.bodySmall?.copyWith(

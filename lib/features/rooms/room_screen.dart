@@ -317,32 +317,6 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
     if (error != null && mounted) _showMessage(error);
   }
 
-  Future<void> _openCallSheet() async {
-    final choice = await showAppSheet<String>(
-      context: context,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.call_outlined),
-              title: const Text('Voice call'),
-              onTap: () => Navigator.of(sheet).pop('voice'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.videocam_outlined),
-              title: const Text('Video call'),
-              onTap: () => Navigator.of(sheet).pop('video'),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || choice == null) return;
-    await _startCall(video: choice == 'video');
-  }
-
   /// Who is in this room: avatars + names. Copy invite stays available from here too.
   Future<void> _showMembers() async {
     await _controller.loadMembers();
@@ -1024,32 +998,30 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
             elevation: 0,
             scrolledUnderElevation: 0,
             title: _RoomTitle(
-              code: widget.room.displayCode,
               subtitle: subtitle,
               controller: _controller,
               onTap: _showMembers,
             ),
             actions: [
               IconButton(
-                tooltip: 'Call',
+                tooltip: 'Voice call',
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                onPressed: _openCallSheet,
+                onPressed: () => _startCall(video: false),
                 icon: const Icon(Icons.call_outlined),
               ),
-              _JamButton(
+              IconButton(
+                tooltip: 'Video call',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                onPressed: () => _startCall(video: true),
+                icon: const Icon(Icons.videocam_outlined),
+              ),
+              _MusicButton(
                 listening: listeningHere,
                 playing: listeningHere && host.playingHere,
-                label: !listeningHere
-                    ? null
-                    : host.needsTap
-                    ? 'Tap to play'
-                    : host.playingHere
-                    ? 'Playing'
-                    : host.playback?.videoId == null
-                    ? 'Music'
-                    : 'Paused',
                 onTap: listeningHere ? _openQueue : _toggleListening,
               ),
               PopupMenuButton<String>(
@@ -1060,8 +1032,6 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
                 offset: Offset(0, miniPlayerInset(activePlayerHost)),
                 onSelected: (value) {
                   switch (value) {
-                    case 'video':
-                      _startCall(video: true);
                     case 'search':
                       _openSearch();
                     case 'queue':
@@ -1085,15 +1055,6 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
                   }
                 },
                 itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: 'video',
-                    child: ListTile(
-                      dense: true,
-                      leading: Icon(Icons.videocam_outlined),
-                      title: Text('Video call'),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                  ),
                   const PopupMenuItem(
                     value: 'search',
                     child: ListTile(
@@ -1357,16 +1318,14 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
   }
 }
 
-/// Avatars, the room code, and who is here. Tap opens the members list.
+/// Avatars and who is here. Tap opens the members list. The invite code lives in More.
 class _RoomTitle extends StatelessWidget {
   const _RoomTitle({
-    required this.code,
     required this.subtitle,
     required this.controller,
     required this.onTap,
   });
 
-  final String code;
   final String subtitle;
   final RoomController controller;
   final VoidCallback onTap;
@@ -1384,6 +1343,11 @@ class _RoomTitle extends StatelessWidget {
       });
     final shown = members.take(3).toList();
     final ring = theme.scaffoldBackgroundColor;
+    final title = members.isEmpty
+        ? 'Room'
+        : members.length == 1
+        ? members.first.name
+        : members.take(2).map((m) => m.name).join(', ');
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -1428,28 +1392,14 @@ class _RoomTitle extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          code,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            letterSpacing: 1.0,
-                            fontWeight: FontWeight.w700,
-                            height: 1.15,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.content_copy_rounded,
-                        size: 13,
-                        color: tokens.textSecondary,
-                      ),
-                    ],
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                    ),
                   ),
                   const SizedBox(height: 1),
                   Row(
@@ -1583,18 +1533,14 @@ class _PinnedBanner extends StatelessWidget {
   }
 }
 
-/// Header pill for the room's music: "Jam" joins it; while listening, it shows a live
-/// equalizer and opens the music sheet.
-class _JamButton extends StatelessWidget {
-  const _JamButton({
+/// Music control in the app bar: headphones to join, equalizer while listening.
+class _MusicButton extends StatelessWidget {
+  const _MusicButton({
     required this.listening,
     required this.playing,
     required this.onTap,
-    this.label,
   });
 
-  /// Overrides the default text, e.g. "Paused" or "Tap to play".
-  final String? label;
   final bool listening;
   final bool playing;
   final VoidCallback onTap;
@@ -1609,38 +1555,25 @@ class _JamButton extends StatelessWidget {
     final fg = listening
         ? theme.colorScheme.surface
         : theme.colorScheme.onSurface;
-    final text = label ?? (listening ? (playing ? 'Playing' : 'Music') : 'Jam');
     return Padding(
-      padding: const EdgeInsets.only(left: 2, right: 2, top: 10, bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
       child: Pressable(
         onTap: onTap,
         semanticLabel: listening ? 'Music in this room' : 'Join the music',
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          width: 36,
+          height: 36,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: fill,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: listening ? fill : tokens.outline),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (listening)
-                EqualizerBars(size: 11, color: fg, playing: playing)
-              else
-                Icon(Icons.headphones_rounded, size: 16, color: fg),
-              const SizedBox(width: 5),
-              Text(
-                text,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: fg,
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
+          child: listening
+              ? EqualizerBars(size: 12, color: fg, playing: playing)
+              : Icon(Icons.headphones_rounded, size: 18, color: fg),
         ),
       ),
     );
