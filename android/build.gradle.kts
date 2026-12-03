@@ -1,6 +1,10 @@
-allprojects {
-    // agora_rtc_engine reads rootProject.ext.compileSdkVersion (defaults to 31).
+rootProject.extra["compileSdkVersion"] = 37
+
+gradle.beforeProject {
     extra["compileSdkVersion"] = 37
+}
+
+allprojects {
     repositories {
         google()
         mavenCentral()
@@ -17,7 +21,10 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
-// Force Flutter plugins that still declare compileSdk 31 (agora_rtc_engine).
+subprojects {
+    project.evaluationDependsOn(":app")
+}
+
 subprojects {
     plugins.withId("com.android.library") {
         extensions.configure<com.android.build.gradle.LibraryExtension>("android") {
