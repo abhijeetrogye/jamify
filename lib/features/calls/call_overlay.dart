@@ -461,12 +461,12 @@ class _PeerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final engine = calls.engine;
-    final live = calls.call;
+    final connection = calls.connection;
     final showVideo =
         person.cameraOn &&
         calls.remoteVideo.contains(person.uid) &&
         engine != null &&
-        live != null;
+        connection != null;
     return _TileChrome(
       name: person.name,
       muted: !person.micOn,
@@ -476,7 +476,7 @@ class _PeerTile extends StatelessWidget {
               controller: VideoViewController.remote(
                 rtcEngine: engine,
                 canvas: VideoCanvas(uid: person.uid),
-                connection: RtcConnection(channelId: live.id),
+                connection: connection,
                 useAndroidSurfaceView: true,
               ),
             )

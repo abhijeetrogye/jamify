@@ -52,11 +52,16 @@ class CallController extends ChangeNotifier {
   Timer? _refreshDebounce;
   StreamSubscription<AuthState>? _authSub;
   RtcEngine? _engine;
+  RtcConnection? _connection;
   String? _userListenId;
 
   String? get me => _client.auth.currentUser?.id;
 
   RtcEngine? get engine => _engine;
+
+  /// Remote views must be bound to this exact connection (channel + our uid);
+  /// a connection with localUid 0 never receives frames.
+  RtcConnection? get connection => _connection;
 
   CallPhase get phase {
     final current = call;
@@ -206,25 +211,24 @@ class CallController extends ChangeNotifier {
     }
     cameraOn = !cameraOn;
     notifyListeners();
-    try {
-      final engine = _engine;
-      if (engine != null) {
-        if (cameraOn) {
-          await engine.enableVideo();
-          await engine.startPreview();
-          await engine.muteLocalVideoStream(false);
-        } else {
-          await engine.muteLocalVideoStream(true);
-          await engine.stopPreview();
-        }
-        await engine.updateChannelMediaOptions(
-          ChannelMediaOptions(publishCameraTrack: cameraOn),
-        );
+    final engine = _engine;
+    if (engine != null) {
+      if (cameraOn) {
+        await _soft('enable video', engine.enableVideo);
+        await _soft('preview', engine.startPreview);
+        await _soft('unmute video', () => engine.muteLocalVideoStream(false));
+      } else {
+        await _soft('mute video', () => engine.muteLocalVideoStream(true));
+        await _soft('stop preview', engine.stopPreview);
       }
-      await _pushMedia();
-    } catch (error) {
-      AppLog.warn(_tag, 'camera failed', error: error);
+      await _soft(
+        'publish camera',
+        () => engine.updateChannelMediaOptions(
+          ChannelMediaOptions(publishCameraTrack: cameraOn),
+        ),
+      );
     }
+    await _pushMedia();
   }
 
   Future<void> toggleSpeaker() async {
@@ -352,6 +356,11 @@ class CallController extends ChangeNotifier {
             inChannel = true;
             if (!joinWait.isCompleted) joinWait.complete();
             notifyListeners();
+            // The audio route only accepts changes once the channel is joined
+            // (earlier it returns -3, ERR_NOT_READY).
+            unawaited(
+              _soft('speaker', () => engine.setEnableSpeakerphone(speakerOn)),
+            );
           },
           onUserJoined: (connection, remoteUid, elapsed) {
             notifyListeners();
@@ -403,24 +412,33 @@ class CallController extends ChangeNotifier {
         ),
       );
       await engine.enableAudio();
-      await engine.enableAudioVolumeIndication(
-        interval: 300,
-        smooth: 3,
-        reportVad: true,
+      await _soft(
+        'volume indication',
+        () => engine.enableAudioVolumeIndication(
+          interval: 300,
+          smooth: 3,
+          reportVad: true,
+        ),
       );
       speakerOn = current.kind == 'video';
-      await engine.setDefaultAudioRouteToSpeakerphone(speakerOn);
+      await _soft(
+        'default route',
+        () => engine.setDefaultAudioRouteToSpeakerphone(speakerOn),
+      );
       final publishCamera = _wantCamera || current.cameraOn;
       _wantCamera = false;
       cameraOn = publishCamera;
       micOn = true;
+      await engine.enableVideo();
       if (publishCamera) {
-        await engine.enableVideo();
-        await engine.startPreview();
+        await _soft('preview', engine.startPreview);
       } else {
-        await engine.enableVideo();
-        await engine.muteLocalVideoStream(true);
+        await _soft('mute video', () => engine.muteLocalVideoStream(true));
       }
+      _connection = RtcConnection(
+        channelId: ticket.channel,
+        localUid: ticket.uid,
+      );
       await engine.joinChannel(
         token: ticket.token,
         channelId: ticket.channel,
@@ -434,7 +452,6 @@ class CallController extends ChangeNotifier {
           autoSubscribeVideo: true,
         ),
       );
-      await engine.setEnableSpeakerphone(speakerOn);
       await _screenOn(true);
       await joinWait.future.timeout(const Duration(seconds: 12));
       inChannel = true;
@@ -453,6 +470,15 @@ class CallController extends ChangeNotifier {
       _joining = false;
       joining = false;
       notifyListeners();
+    }
+  }
+
+  /// Runs an engine setting that must never abort the call when it fails.
+  Future<void> _soft(String what, Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      AppLog.warn(_tag, '$what failed', error: error);
     }
   }
 
@@ -612,6 +638,7 @@ class CallController extends ChangeNotifier {
   Future<void> _dropEngine() async {
     final engine = _engine;
     _engine = null;
+    _connection = null;
     inChannel = false;
     remoteVideo.clear();
     speaking.clear();
