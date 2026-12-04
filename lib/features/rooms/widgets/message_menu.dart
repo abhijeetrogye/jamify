@@ -1,67 +1,17 @@
 import 'dart:ui' as ui;
 
-import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/services.dart';
 import '../../../app/theme/app_theme.dart';
-import '../../../app/widgets/app_sheet.dart';
 import '../../player/player_overlay.dart';
 import 'chat_widgets.dart';
 
+export 'reaction_emoji_picker.dart' show showReactionPicker;
+
 /// Quick reactions in the long-press menu (features F-202).
 const kQuickReactions = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
-
-/// Opens the full emoji set (emoji_picker_flutter) and returns the chosen glyph.
-Future<String?> showReactionPicker(BuildContext context) async {
-  // The long-press menu route is still dismissing; wait one frame so the sheet
-  // does not open against a half-disposed navigator (blank / white screen).
-  await Future<void>.delayed(Duration.zero);
-  if (!context.mounted) return null;
-
-  final tokens = context.tokens;
-  final accent = tokens.accent;
-  final surface = tokens.surfaceHigh;
-  final secondary = tokens.textSecondary;
-  return showAppSheet<String>(
-    context: context,
-    tall: true,
-    builder: (sheet) => Material(
-      color: surface,
-      child: EmojiPicker(
-        onEmojiSelected: (_, emoji) => Navigator.of(sheet).pop(emoji.emoji),
-        config: Config(
-          // Parent SizedBox from [showAppSheet] already bounds the height.
-          checkPlatformCompatibility: false,
-          emojiViewConfig: EmojiViewConfig(
-            columns: 8,
-            emojiSizeMax: 28,
-            backgroundColor: surface,
-            noRecents: Text(
-              'No recent emoji',
-              style: TextStyle(fontSize: 14, color: secondary),
-            ),
-          ),
-          categoryViewConfig: CategoryViewConfig(
-            backgroundColor: surface,
-            indicatorColor: accent,
-            iconColor: secondary,
-            iconColorSelected: accent,
-            backspaceColor: accent,
-          ),
-          bottomActionBarConfig: BottomActionBarConfig(
-            backgroundColor: surface,
-            buttonColor: accent,
-            buttonIconColor: tokens.bubbleOwnText,
-            showBackspaceButton: false,
-          ),
-          searchViewConfig: SearchViewConfig(backgroundColor: surface),
-        ),
-      ),
-    ),
-  );
-}
 
 /// One row in the action list.
 class MenuAction {
