@@ -311,6 +311,14 @@ class CallController extends ChangeNotifier {
     }
   }
 
+  /// Retries Agora join after a token/media failure without leaving the call.
+  Future<void> retryConnect() async {
+    banner = null;
+    notifyListeners();
+    await _dropEngine();
+    await _connect();
+  }
+
   Future<void> _connect() async {
     final current = call;
     if (current == null ||
@@ -321,6 +329,7 @@ class CallController extends ChangeNotifier {
     }
     _joining = true;
     joining = true;
+    banner = null;
     notifyListeners();
     try {
       if (!_heldMusic) {
@@ -336,10 +345,12 @@ class CallController extends ChangeNotifier {
           channelProfile: ChannelProfileType.channelProfileCommunication,
         ),
       );
+      final joinWait = Completer<void>();
       engine.registerEventHandler(
         RtcEngineEventHandler(
           onJoinChannelSuccess: (connection, elapsed) {
             inChannel = true;
+            if (!joinWait.isCompleted) joinWait.complete();
             notifyListeners();
           },
           onUserJoined: (connection, remoteUid, elapsed) {
@@ -382,6 +393,12 @@ class CallController extends ChangeNotifier {
           },
           onError: (err, msg) {
             AppLog.warn(_tag, 'agora $err $msg');
+            if (!joinWait.isCompleted) {
+              joinWait.completeError(StateError('agora $err'));
+            } else {
+              banner = 'Call connection issue. Try Retry.';
+              notifyListeners();
+            }
           },
         ),
       );
@@ -419,31 +436,38 @@ class CallController extends ChangeNotifier {
       );
       await engine.setEnableSpeakerphone(speakerOn);
       await _screenOn(true);
+      await joinWait.future.timeout(const Duration(seconds: 12));
       inChannel = true;
+      banner = null;
     } on FunctionException catch (error) {
       AppLog.warn(_tag, 'token failed', error: error);
-      banner = error.status == 404 || error.status == 503
-          ? 'Calling is not turned on yet.'
-          : 'Could not connect the call.';
+      banner = _tokenErrorMessage(error);
+      // Stay in the signaling call so the other side keeps ringing / talking.
+      // Auto-leave was ending active calls within ~200ms of answer.
       await _dropEngine();
-      final id = current.id;
-      try {
-        await _calls.leave(id);
-      } catch (_) {}
-      call = null;
     } catch (error) {
       AppLog.warn(_tag, 'join failed', error: error);
-      banner = 'Could not connect the call.';
+      banner = 'Could not connect. Tap Retry or leave the call.';
       await _dropEngine();
-      try {
-        await _calls.leave(current.id);
-      } catch (_) {}
-      call = null;
     } finally {
       _joining = false;
       joining = false;
       notifyListeners();
     }
+  }
+
+  String _tokenErrorMessage(FunctionException error) {
+    final details = error.details;
+    final code = details is Map ? details['error'] as String? : null;
+    if (error.status == 404 ||
+        error.status == 503 ||
+        code == 'agora_not_configured') {
+      return 'Calling is not turned on yet.';
+    }
+    if (error.status == 401 || code == 'not_authenticated') {
+      return 'Sign in again to place a call.';
+    }
+    return 'Could not connect. Tap Retry or leave the call.';
   }
 
   Future<void> _renew() async {
@@ -459,13 +483,11 @@ class CallController extends ChangeNotifier {
   }
 
   Future<_Ticket> _fetchToken(String callId) async {
+    // functions.invoke throws [FunctionException] on non-2xx.
     final response = await _client.functions.invoke(
       'agora-token',
       body: {'call_id': callId},
     );
-    if (response.status >= 400) {
-      throw FunctionException(status: response.status, details: response.data);
-    }
     final raw = response.data;
     final map = raw is Map
         ? Map<String, dynamic>.from(raw)
@@ -474,7 +496,14 @@ class CallController extends ChangeNotifier {
     final channel = map['channel'] as String?;
     final appId = map['app_id'] as String?;
     final uid = (map['uid'] as num?)?.toInt();
-    if (token == null || channel == null || appId == null || uid == null) {
+    if (token == null ||
+        token.isEmpty ||
+        channel == null ||
+        channel.isEmpty ||
+        appId == null ||
+        appId.isEmpty ||
+        uid == null ||
+        uid <= 0) {
       throw StateError('incomplete token');
     }
     return _Ticket(token: token, channel: channel, appId: appId, uid: uid);

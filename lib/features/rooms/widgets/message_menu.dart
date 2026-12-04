@@ -14,37 +14,50 @@ import 'chat_widgets.dart';
 const kQuickReactions = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 
 /// Opens the full emoji set (emoji_picker_flutter) and returns the chosen glyph.
-Future<String?> showReactionPicker(BuildContext context) {
+Future<String?> showReactionPicker(BuildContext context) async {
+  // The long-press menu route is still dismissing; wait one frame so the sheet
+  // does not open against a half-disposed navigator (blank / white screen).
+  await Future<void>.delayed(Duration.zero);
+  if (!context.mounted) return null;
+
   final tokens = context.tokens;
   final accent = tokens.accent;
   final surface = tokens.surfaceHigh;
+  final secondary = tokens.textSecondary;
   return showAppSheet<String>(
     context: context,
     tall: true,
-    builder: (sheet) => EmojiPicker(
-      onEmojiSelected: (_, emoji) => Navigator.of(sheet).pop(emoji.emoji),
-      config: Config(
-        height: sheetMaxHeight(sheet) - 28,
-        checkPlatformCompatibility: true,
-        emojiViewConfig: EmojiViewConfig(
-          columns: 8,
-          emojiSizeMax: 28,
-          backgroundColor: surface,
+    builder: (sheet) => Material(
+      color: surface,
+      child: EmojiPicker(
+        onEmojiSelected: (_, emoji) => Navigator.of(sheet).pop(emoji.emoji),
+        config: Config(
+          // Parent SizedBox from [showAppSheet] already bounds the height.
+          checkPlatformCompatibility: false,
+          emojiViewConfig: EmojiViewConfig(
+            columns: 8,
+            emojiSizeMax: 28,
+            backgroundColor: surface,
+            noRecents: Text(
+              'No recent emoji',
+              style: TextStyle(fontSize: 14, color: secondary),
+            ),
+          ),
+          categoryViewConfig: CategoryViewConfig(
+            backgroundColor: surface,
+            indicatorColor: accent,
+            iconColor: secondary,
+            iconColorSelected: accent,
+            backspaceColor: accent,
+          ),
+          bottomActionBarConfig: BottomActionBarConfig(
+            backgroundColor: surface,
+            buttonColor: accent,
+            buttonIconColor: tokens.bubbleOwnText,
+            showBackspaceButton: false,
+          ),
+          searchViewConfig: SearchViewConfig(backgroundColor: surface),
         ),
-        categoryViewConfig: CategoryViewConfig(
-          backgroundColor: surface,
-          indicatorColor: accent,
-          iconColor: tokens.textSecondary,
-          iconColorSelected: accent,
-          backspaceColor: accent,
-        ),
-        bottomActionBarConfig: BottomActionBarConfig(
-          backgroundColor: surface,
-          buttonColor: accent,
-          buttonIconColor: tokens.bubbleOwnText,
-          showBackspaceButton: false,
-        ),
-        searchViewConfig: SearchViewConfig(backgroundColor: surface),
       ),
     ),
   );

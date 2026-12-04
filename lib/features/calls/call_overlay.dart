@@ -183,6 +183,23 @@ class _Outgoing extends StatelessWidget {
             style: Theme.of(context).textTheme.bodyMedium
                 ?.copyWith(color: AppColors.chalkSoft),
           ),
+          if (calls.banner != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              calls.banner!,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AppColors.chalkSoft),
+            ),
+            if (!calls.inChannel && !calls.joining)
+              TextButton(
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  unawaited(calls.retryConnect());
+                },
+                child: const Text('Retry'),
+              ),
+          ],
           const Spacer(),
           _RoundAction(
             color: AppColors.errorDark,
@@ -241,12 +258,26 @@ class _InCall extends StatelessWidget {
         ),
         if (calls.banner != null)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Text(
-              calls.banner!,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.chalkSoft),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Column(
+              children: [
+                Text(
+                  calls.banner!,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: AppColors.chalkSoft),
+                ),
+                if (!calls.inChannel && !calls.joining) ...[
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      unawaited(calls.retryConnect());
+                    },
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ],
             ),
           ),
         Expanded(

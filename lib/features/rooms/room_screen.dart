@@ -786,7 +786,9 @@ class _RoomBodyState extends ConsumerState<_RoomBody> {
     if (choice != 'reply') _composerFocus.unfocus();
     if (choice == null) return;
     if (choice == 'pick_emoji') {
+      if (!mounted) return;
       final emoji = await showReactionPicker(context);
+      if (!mounted) return;
       if (emoji != null && emoji.isNotEmpty) await _react(message, emoji);
       return;
     }
