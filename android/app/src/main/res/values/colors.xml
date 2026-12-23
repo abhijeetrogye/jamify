@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Jamify monogram: launcher and splash background (AppColors.paper). -->
+    <color name="ic_launcher_background">#F7F6F2</color>
+    <!-- Night (AppColors.night), the dark-mode splash background. -->
+    <color name="launch_background_dark">#111110</color>
+    <!-- Light splash canvas (same as paper). -->
+    <color name="launch_background_light">#F7F6F2</color>
+</resources>

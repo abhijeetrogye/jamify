@@ -1,0 +1,8 @@
+project_id = "jamify"
+
+[functions.search]
+verify_jwt = true
+
+# Called by database triggers; protected by the PUSH_WEBHOOK_SECRET header instead of a JWT.
+[functions.send-push]
+verify_jwt = false
